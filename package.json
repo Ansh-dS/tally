@@ -21,6 +21,10 @@
     "test": "vitest",
     "test:unit": "vitest run --dir src/lib/auth/__tests__ --exclude **/*.int.test.ts",
     "test:int": "dotenv -e .env -- vitest run src/lib/auth/__tests__/service.int.test.ts",
+    "bench:load": "k6 run tests/load/submit-form.js",
+    "bench:queue": "dotenv -e .env -- tsx scripts/benchmark-queue.ts",
+    "bench:bundle": "ANALYZE=true next build --webpack",
+    "bench:lighthouse": "CHROME_PATH=/usr/bin/google-chrome-stable lhci autorun",
     "down": "docker compose down"
   },
   "dependencies": {
@@ -50,6 +54,8 @@
     "zustand": "^5.0.13"
   },
   "devDependencies": {
+    "@lhci/cli": "^0.16.1",
+    "@next/bundle-analyzer": "^16.4.6",
     "@swc/core": "^1.15.33",
     "@tailwindcss/postcss": "^4.3.0",
     "@types/bcrypt": "^6.0.0",
