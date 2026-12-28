@@ -64,7 +64,7 @@ interface FormState {
   reorderBlocks: (sourceIndex: number, targetIndex: number) => void
   setBlocks: (blocks: FormBlock[]) => void
   setTitle: (updatedTitle: string) => void
-  setDescrition: (updatedDescription: string) => void
+  setDescription: (updatedDescription: string) => void
 }
 
 // "& ": combines form state and other UI settings.
@@ -116,8 +116,8 @@ export const useStore = create<storeData>((set) => ({
         data: {}, // Initialize the data object safely
       }
 
-      // we need options if having below type.
-      if (['dropdown', 'checkbox', 'radio', 'select'].includes(type)) {
+      // Add default options for choice-based blocks.
+      if (['checkbox', 'radio', 'select'].includes(type)) {
         if (newBlock.data) newBlock.data.options = ['Option 1', 'Option 2']
       }
 
@@ -141,9 +141,10 @@ export const useStore = create<storeData>((set) => ({
       ),
     })),
 
-  // swap two blocks by index.
+  // Move a dragged block from sourceIndex to targetIndex.
   reorderBlocks: (sourceIndex, targetIndex) =>
     set((state) => {
+      // 1. Ignore out-of-bounds or no-op moves.
       if (
         sourceIndex < 0 ||
         targetIndex < 0 ||
@@ -154,17 +155,16 @@ export const useStore = create<storeData>((set) => ({
         return state
       }
 
+      // 2. Remove the dragged block and insert it at the target position.
       const blocks = [...state.blocks]
-      ;[blocks[sourceIndex], blocks[targetIndex]] = [
-        blocks[targetIndex],
-        blocks[sourceIndex],
-      ]
+      const [movedBlock] = blocks.splice(sourceIndex, 1)
+      blocks.splice(targetIndex, 0, movedBlock)
 
       return { blocks }
     }),
 
-  // if we have data in database, which we are fetching and storing in blocks/storage of zustand.
-  setBlocks: (blocks) => set((state) => ({ blocks: blocks })),
+  // Replace all blocks when loading a form from the database.
+  setBlocks: (blocks) => set({ blocks }),
   setTitle: (updatedTitle) =>
     set((state) => ({
       header: { ...state.header, title: updatedTitle },
@@ -176,7 +176,7 @@ export const useStore = create<storeData>((set) => ({
         state storeData contains "header" as an output(if hover):
           we wrote it and provide new values.  
   */
-  setDescrition: (updatedDescription) =>
+  setDescription: (updatedDescription) =>
     set((state) => ({
       header: { ...state.header, description: updatedDescription },
     })),

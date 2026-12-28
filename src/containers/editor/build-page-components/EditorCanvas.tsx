@@ -68,7 +68,8 @@ function CanvasBlock({
   )
 }
 
-// FIXED: Correctly defined the props interface for the React component
+export const CANVAS_DROPZONE_ID = 'canvas-dropzone'
+
 interface EditorCanvasProps {
   onSelectBlock: (id: string | null) => void
   selectedBlockId: string | null
@@ -82,13 +83,13 @@ export default function EditorCanvas({
 }: EditorCanvasProps) {
   /// zustand store.
   const setTitle = useStore((state) => state.setTitle)
-  const setDescription = useStore((state) => state.setDescrition)
+  const setDescription = useStore((state) => state.setDescription)
   const header = useStore((state) => state.header)
   const blocks = useStore((state) => state.blocks)
   const [currentId, setCurrentId] = useState(formId) // so we can update the formId from "new" to something else, once we store the data.
   const setLoading = useStore((state) => state.saveButton.setLoading)
   // NEW API: 'isOver' is now 'isDropTarget'
-  const { ref, isDropTarget } = useDroppable({ id: 'canvas-dropzone' })
+  const { ref, isDropTarget } = useDroppable({ id: CANVAS_DROPZONE_ID })
 
   /*
     1.How are we cleaning up the old timeout.
@@ -102,17 +103,18 @@ export default function EditorCanvas({
 
   useEffect(() => {
     setLoading(true)
-    // building timerId
+
+    // 1. Debounce autosave requests by 5 seconds after each change.
     const timerId = setTimeout(async () => {
       try {
-        // 2. Use currentId instead of the prop formId
+        // 2. Save the current header and blocks using the latest form ID.
         const res = await fetch(`/api/forms/${currentId}/autosave`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ header, blocks }),
         })
 
-        // If response is not OK (including redirects), bail out gracefully
+        // 3. Stop early if the server returns an error or auth redirect.
         if (!res.ok) {
           console.warn(
             `Autosave returned ${res.status}. Auth redirect or error occurred.`
@@ -120,15 +122,11 @@ export default function EditorCanvas({
           return
         }
 
+        // 4. Replace "new" with the real ID and update the browser URL once created.
         const responseData = await res.json()
-
-        // If formId is "new" and the server gave us a real ID
         if (currentId === 'new' && responseData.data?.newFormId) {
           const realId = responseData.data.newFormId
-
-          setCurrentId(realId) // Update state so the next autosave uses the real ID
-
-          // Silently update the browser URL without unmounting/reloading the page!
+          setCurrentId(realId)
           window.history.replaceState(null, '', `/forms/${realId}/edit`)
         }
 
@@ -140,9 +138,9 @@ export default function EditorCanvas({
       }
     }, 5000)
 
-    // removing timerId in the next iteration.
+    // 5. Cancel the pending save if blocks, header, or form ID change again.
     return () => clearTimeout(timerId)
-  }, [blocks, header, currentId, setLoading]) // 4. Depend on currentId!
+  }, [blocks, header, currentId, setLoading])
 
   return (
     <Box
@@ -172,13 +170,8 @@ export default function EditorCanvas({
         />
       </Stack>
 
-      {/* 2. DYNAMIC SORTABLE AREA */}
+      {/* Dynamic sortable block list */}
       <Stack className="mt-xl" gap="md">
-        {/* Here is where your SortableContext maps through blocks. 
-           If empty, show the EmptyState component.
-
-           using map we are sending the id and index to each inside component respectively. 
-        */}
         {blocks.length !== 0 ? (
           <Sortable
             ref={ref}

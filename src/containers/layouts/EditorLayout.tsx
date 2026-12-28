@@ -65,7 +65,7 @@ export default function EditorLayout({
   // Selectors use state.header.title (the actual store shape)
   const setBlocks = useStore((state) => state.setBlocks)
   const setTitle = useStore((state) => state.setTitle)
-  const setDescription = useStore((state) => state.setDescrition)
+  const setDescription = useStore((state) => state.setDescription)
 
   useEffect(() => {
     if (!form) return

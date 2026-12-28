@@ -5,7 +5,7 @@ import { Text } from '@primitives/Text/Text'
 import { Stack } from '@primitives/Stack/Stack'
 import { Box } from '@primitives/Box/Box'
 import { Plus } from 'lucide-react'
-import { DraggablePaletteItem } from '../DraggablePalletItem'
+import { DraggablePaletteItem } from '../DraggablePaletteItem'
 import { BlockType } from '@utils/store'
 import { useState } from 'react'
 
