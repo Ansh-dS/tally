@@ -12,18 +12,18 @@ interface DraggablePaletteItemProps {
 
 // Returns a dragable sidebar item which is wrapped around a card.
 export function DraggablePaletteItem({ type }: DraggablePaletteItemProps) {
-  const config = BLOCK_REGISTRY[type]
+  const blockConfig = BLOCK_REGISTRY[type]
 
   // NEW API: 'isDragging' is now 'isDragSource'
   const { ref, isDragSource } = useDraggable({
     id: `palette-${type}`,
     data: {
-      type: type, // only dropable which having this type (button.....) will be the tragets.
-      isBlueprint: true, // we are using this because of the sortable.
+      type,
+      isBlueprint: true, // marks this drag as a new palette item rather than a canvas reorder
     },
   })
 
-  const Icon = config.icon
+  const Icon = blockConfig.icon
 
   return (
     <Box
@@ -47,7 +47,7 @@ export function DraggablePaletteItem({ type }: DraggablePaletteItemProps) {
         weight="medium" // Changed from normal to medium
         className="text-fg-secondary/90 tracking-wide select-none" // Increased opacity/brightness
       >
-        {config.label}
+        {blockConfig.label}
       </Text>
     </Box>
   )
