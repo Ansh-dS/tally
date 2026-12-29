@@ -11,46 +11,92 @@
 
 import { prismaClient } from '@db/client'
 import { getAuthorizedUser } from '@actions/dashboard'
-import { aggregateResponses } from '@/lib/analytics/reducer'
-import { analyseLongTextBlock } from '@/lib/analytics/longTextAi'
-import type { FormAggregationResult, FormBlock } from '@/lib/analytics/types'
+import { summarizeFormResponses } from '@/lib/analytics/summarizeFormResponses'
+import type { FormAnalyticsSummary, FormBlock } from '@/lib/analytics/types'
 import type {
-  Feature2Inputs,
-  aiFormQualitativeSummary,
+  FormQualitativeInsight,
+  RechartsDataPoint,
+  SentimentDataPoint,
+  AiFormQualitativeSummary,
 } from '@/lib/ai/inputsAndOutputs'
-import type { llmModels } from '@/lib/ai/chooseAi/llmProvider'
-import { Prisma } from '@prisma/client'
+import { aiResponse, type llmModels } from '@/lib/ai/chooseAi/llmProvider'
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Public server action
-// ─────────────────────────────────────────────────────────────────────────────
+const VALID_SENTIMENTS = new Set(['Positive', 'Neutral', 'Negative'])
 
-/**
- * getFormAnalytics
- *
- * Fetches a Form by ID (ownership-checked) and returns a fully typed
- * FormAggregationResult.
- *
- * @param formId  The CUID of the form to analyse.
- * @param path    The calling Next.js route path — forwarded to protectApiRoute.
- */
-export async function getFormAnalytics(
+// Check that every item has a string name and numeric value for Recharts.
+function isRechartsDataPointArray(val: unknown): val is RechartsDataPoint[] {
+  return (
+    Array.isArray(val) &&
+    val.every(
+      (item) =>
+        item !== null &&
+        typeof item === 'object' &&
+        typeof (item as Record<string, unknown>).name === 'string' &&
+        typeof (item as Record<string, unknown>).value === 'number'
+    )
+  )
+}
+
+// Check that there are exactly 3 unique entries: Positive, Neutral, and Negative.
+function isSentimentDataPointArray(val: unknown): val is SentimentDataPoint[] {
+  if (!Array.isArray(val) || val.length !== 3) {
+    return false
+  }
+
+  const seenNames = new Set<string>()
+
+  for (const item of val) {
+    if (item === null || typeof item !== 'object') return false
+    const record = item as Record<string, unknown>
+    if (
+      typeof record.name !== 'string' ||
+      !VALID_SENTIMENTS.has(record.name) ||
+      typeof record.value !== 'number'
+    ) {
+      return false
+    }
+    seenNames.add(record.name)
+  }
+
+  return seenNames.size === 3
+}
+
+// Validate the parsed JSON returned by the LLM before saving or rendering it.
+function parseFormQualitativeInsight(
+  raw: unknown
+): FormQualitativeInsight | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+
+  const obj = raw as Record<string, unknown>
+
+  if (
+    typeof obj.executiveSummary !== 'string' ||
+    !isRechartsDataPointArray(obj.intentTags) ||
+    !isSentimentDataPointArray(obj.sentimentSplit)
+  ) {
+    return null
+  }
+
+  return {
+    executiveSummary: obj.executiveSummary,
+    intentTags: obj.intentTags,
+    sentimentSplit: obj.sentimentSplit,
+  }
+}
+
+// Internal helper shared by server actions so each request authenticates once.
+async function fetchFormAnalyticsForUser(
   formId: string,
-  path: string = '/forms'
-): Promise<FormAggregationResult> {
-  // ── 1. Authenticate ────────────────────────────────────────────────────────
-  const user = await getAuthorizedUser(path)
-
-  // ── 2. Fetch Form + Submissions + Visitor count in parallel ───────────────
-  // We fetch FormVisitor.count concurrently with the form query to minimise
-  // round-trip latency.  The ownership guard on the form query ensures a user
-  // can only analyse their own forms; the visitor count has no ownership
-  // requirement (visitors are anonymous by design).
+  userId: string
+): Promise<FormAnalyticsSummary> {
+  // 1. Fetch form, submissions, and total visitor count in parallel.
   const [form, totalViews] = await Promise.all([
     prismaClient.form.findUnique({
       where: {
         id: formId,
-        userId: user.id, // ownership guard
+        userId, // ownership guard
       },
       select: {
         id: true,
@@ -59,9 +105,9 @@ export async function getFormAnalytics(
         submissions: {
           orderBy: { createdAt: 'desc' },
           select: {
-            id: true, // needed for RawTextArray.id
+            id: true,
             data: true,
-            createdAt: true, // needed for RawTextArray.submittedAt
+            createdAt: true,
           },
         },
       },
@@ -71,7 +117,7 @@ export async function getFormAnalytics(
     }),
   ])
 
-  // ── 3. Guard: form not found or not owned by this user ────────────────────
+  // 2. Return an empty result if the form does not exist or belongs to another user.
   if (!form) {
     return {
       formId,
@@ -80,25 +126,34 @@ export async function getFormAnalytics(
       conversionRate: '0%',
       layout: [],
       formInsight: null,
-      aggregatedBlocks: {},
+      questionSummaries: {},
     }
   }
 
-  // ── 4. Cast opaque JSON blocks field to our typed FormBlock[] ──────────────
-  // Runtime shape is guaranteed by the Zod blockSchema enforced on every
-  // createForm / updateForm write path (src/lib/schemas/form.ts).
+  // 3. Aggregate submissions via the pure reducer and attach the real form ID.
   const blocks = form.blocks as unknown as FormBlock[]
+  const result = summarizeFormResponses(blocks, form.submissions, totalViews)
 
-  // ── 5. Aggregate via the pure reducer ─────────────────────────────────────
-  const result = aggregateResponses(blocks, form.submissions, totalViews)
-
-  // ── 6. Attach the real formId (reducer returns '' to stay formId-agnostic) ─
   return {
     ...result,
     formId: form.id,
     layout: blocks,
     formInsight: form.formInsight,
   }
+}
+
+/**
+ * getFormAnalytics
+ *
+ * Fetches a Form by ID (ownership-checked) and returns a fully typed
+ * FormAnalyticsSummary.
+ */
+export async function getFormAnalytics(
+  formId: string,
+  path: string = '/forms'
+): Promise<FormAnalyticsSummary> {
+  const user = await getAuthorizedUser(path)
+  return fetchFormAnalyticsForUser(formId, user.id)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -123,15 +178,13 @@ export async function getFormLongTextInsights(
   blockId: string,
   modelName: llmModels = 'Groq',
   path: string = '/forms'
-): Promise<aiFormQualitativeSummary> {
-  // ── 1. Authenticate ────────────────────────────────────────────────────────
-  await getAuthorizedUser(path)
+): Promise<AiFormQualitativeSummary> {
+  // 1. Authenticate once and fetch the form's aggregated analytics.
+  const user = await getAuthorizedUser(path)
+  const aggregation = await fetchFormAnalyticsForUser(formId, user.id)
 
-  // ── 2. Get the full aggregation result (reuses existing action) ────────────
-  const aggregation = await getFormAnalytics(formId, path)
-
-  // ── 3. Locate the target block ─────────────────────────────────────────────
-  const blockEntry = aggregation.aggregatedBlocks[blockId]
+  // 2. Locate the target block and verify it is a LONG TEXT block.
+  const blockEntry = aggregation.questionSummaries[blockId]
 
   if (!blockEntry) {
     return {
@@ -141,7 +194,6 @@ export async function getFormLongTextInsights(
     }
   }
 
-  // ── 4. Guard: block must be a LONG TEXT block ──────────────────────────────
   if (blockEntry.blockType !== 'LONG TEXT') {
     return {
       status: 'error',
@@ -150,58 +202,97 @@ export async function getFormLongTextInsights(
     }
   }
 
-  // ── 5. Construct Feature2Inputs ────────────────────────────────────────────
-  // At this point data is string[] (guaranteed by the reducer for LONG TEXT blocks).
-  const rawResponses = (blockEntry.data ?? []) as string[]
+  // 3. Validate that aggregated block data is an array of strings before calling the LLM.
+  const rawResponsesData = blockEntry.data ?? []
+  const isValidStringArray =
+    Array.isArray(rawResponsesData) &&
+    rawResponsesData.every((item): item is string => typeof item === 'string')
 
-  const input: Feature2Inputs = {
-    data: {
-      questionId: blockId,
-      questionLabel: blockEntry.questionLabel,
-      rawResponses,
-    },
-    modelName,
-    featureType: 'FORM_QUALITATIVE_INSIGHTS',
-  }
-
-  // ── 6. Delegate to the typed AI bridge ────────────────────────────────────
-  const result = await analyseLongTextBlock(input)
-
-  // ── 7. Persist to PostgreSQL cache so future loads are instant ────────────
-  if (result.status === 'success' && result.data) {
-    try {
-      const existingInsight = await prismaClient.formInsight.findUnique({
-        where: { formId },
-      })
-
-      const existingSummary =
-        (existingInsight?.globalSummary as Record<string, unknown>) ?? {}
-
-      const updatedSummary = {
-        ...existingSummary,
-        [blockId]: result.data,
-      } as unknown as Prisma.InputJsonValue
-
-      await prismaClient.formInsight.upsert({
-        where: { formId },
-        create: {
-          formId,
-          globalSummary: updatedSummary,
-          lastAnalyzedAt: new Date(),
-        },
-        update: {
-          globalSummary: updatedSummary,
-          lastAnalyzedAt: new Date(),
-        },
-      })
-    } catch (persistErr) {
-      console.error(
-        `Failed to persist FormInsight to database for form '${formId}':`,
-        persistErr
-      )
-      // We still return the successfully generated result to the client
+  if (!isValidStringArray) {
+    return {
+      status: 'error',
+      data: null,
+      message: `Block '${blockId}' returned invalid response data — expected an array of strings.`,
     }
   }
 
-  return result
+  // 4. Return early if no long-text responses exist yet.
+  if (rawResponsesData.length === 0) {
+    return {
+      status: 'success',
+      data: null,
+      message: 'No long-text responses collected for this block yet.',
+    }
+  }
+
+  // 5. Call the LLM provider router with the question label and raw responses.
+  const llmResponse = await aiResponse({
+    modelName,
+    featureType: 'FORM_QUALITATIVE_INSIGHTS',
+    data: {
+      questionId: blockId,
+      questionLabel: blockEntry.questionLabel,
+      rawResponses: rawResponsesData,
+    },
+  })
+
+  if (llmResponse == null) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        'The AI router returned null — the LLM provider may be unavailable or not yet implemented.',
+    }
+  }
+
+  if (llmResponse.status !== 'success' || !llmResponse.data) {
+    return {
+      status: 'error',
+      data: null,
+      message: llmResponse.message ?? 'AI analysis failed with an unknown error.',
+    }
+  }
+
+  // 6. Validate the parsed LLM JSON against FormQualitativeInsight.
+  const insight = parseFormQualitativeInsight(llmResponse.data)
+
+  if (!insight) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        'The LLM returned a malformed response — expected { executiveSummary, intentTags[], sentimentSplit[] }.',
+    }
+  }
+
+  // 7. Atomically merge this block's insight into PostgreSQL so concurrent runs do not overwrite each other.
+  try {
+    const insightPatch = JSON.stringify({ [blockId]: insight })
+    const now = new Date()
+
+    await prismaClient.$executeRaw`
+      INSERT INTO "form_insights" ("id", "formId", "globalSummary", "lastAnalyzedAt")
+      VALUES (${crypto.randomUUID()}, ${formId}, ${insightPatch}::jsonb, ${now})
+      ON CONFLICT ("formId") DO UPDATE SET
+        "globalSummary" = COALESCE("form_insights"."globalSummary", '{}'::jsonb) || ${insightPatch}::jsonb,
+        "lastAnalyzedAt" = ${now}
+    `
+  } catch (persistErr) {
+    console.error(
+      `Failed to persist FormInsight to database for form '${formId}':`,
+      persistErr
+    )
+    return {
+      status: 'success',
+      data: insight,
+      message:
+        'Insights were generated, but could not be saved to the database cache.',
+    }
+  }
+
+  return {
+    status: 'success',
+    data: insight,
+    message: '',
+  }
 }

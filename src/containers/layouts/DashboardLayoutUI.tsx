@@ -7,7 +7,7 @@ import type { AuthorizedUser } from '@actions/dashboard'
 import React, { useCallback, useState, Fragment } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
-import { aiDropOffSummary } from '@/lib/ai/inputsAndOutputs'
+import { AiDropOffSummary } from '@/lib/ai/inputsAndOutputs'
 
 import { Stack } from '@primitives/Stack/Stack'
 import { Sidebar, SidebarItem } from '@primitives/Sidebar/Sidebar'
@@ -46,7 +46,7 @@ import {
 
 interface DashboardProps {
   userData: AuthorizedUser
-  dropOffs: aiDropOffSummary
+  dropOffs: AiDropOffSummary
   formsCount: number
   children: React.ReactNode
 }
