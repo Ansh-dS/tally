@@ -2,12 +2,12 @@ import { Stack } from '@primitives/Stack/Stack'
 import { Text } from '@primitives/Text/Text'
 import { Select } from '@primitives/Select/Select'
 import { TextArea } from '@primitives/TextArea/TextArea'
-import { type FormBlock } from '@utils/store'
+import { type FormBlock, type UpdateBlockFn } from '@utils/store'
 import { ChangeTitle } from '../../common-functions'
 
 interface AlertSettingsProps {
   block: FormBlock
-  updateBlock: (id: string, updates: Partial<FormBlock>) => void
+  updateBlock: UpdateBlockFn
 }
 
 export function AlertSettings({ block, updateBlock }: AlertSettingsProps) {

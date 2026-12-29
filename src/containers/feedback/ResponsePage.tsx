@@ -12,7 +12,7 @@ import {
 import { type FormBlock, type FormHeader } from '@/lib/utils/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import { showToast } from '@primitives/ToastProvider/ToastProvider'
-import { LiveFieldRenderer } from '@/containers/editor/sharePage/LiveFieldRender'
+import { LiveFormBlock } from '@/containers/editor/sharePage/LiveFormBlock'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { submitUserResponse } from '@/action/submitResponse'
@@ -241,7 +241,7 @@ export function ResponsePage({
                 currentBlocks.map((block, index) => (
                   <Box className=" bg-transparent border-0" key={block.id}>
                     {/* Passing block id for 'redistor' parameter . Each question marked with q1, q2, q3 ....*/}
-                    <LiveFieldRenderer
+                    <LiveFormBlock
                       block={block}
                       disabled={isDisabled}
                       questionNumber={index + currentPage * Y_SUBPARTS + 1}
