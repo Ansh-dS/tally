@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { DragDropProvider, DragOverlay } from '@dnd-kit/react'
 import { useStore } from '@utils/store'
-import { BLOCK_REGISTRY } from '../blocks/blockRegistry'
+import { EDITOR_BLOCK_DEFINITIONS } from '../blocks/editorBlockDefinitions'
 import { BlockType } from '@utils/store'
 import EditorCanvas, { CANVAS_DROPZONE_ID } from './EditorCanvas'
 import { EditorSidebar } from './EditorSidebar'
@@ -47,9 +47,12 @@ export default function BuildPage({ form, user }: BuildPageInput) {
   // New: Find the actual block object from the store
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId)
   const formId = !form ? 'new' : form.id
-  // New:Get the correct Settings component from the Registry
+  // New:Get the correct Settings component from the definitions map
   const SettingsComponent = selectedBlock
-    ? BLOCK_REGISTRY[selectedBlock.type].settings
+    ? EDITOR_BLOCK_DEFINITIONS[selectedBlock.type].settings
+    : null
+  const DraggedEditorBlock = draggedBlockType
+    ? EDITOR_BLOCK_DEFINITIONS[draggedBlockType].EditorBlockComponent
     : null
 
   useEffect(() => {
@@ -66,9 +69,12 @@ export default function BuildPage({ form, user }: BuildPageInput) {
 
   // Show the matching block preview in DragOverlay when a drag starts.
   const handleDragStart: DragStartHandler = (event) => {
-    const sourceType = event.operation.source?.data?.type
-    if (typeof sourceType === 'string' && sourceType in BLOCK_REGISTRY) {
-      setDraggedBlockType(sourceType as BlockType)
+    const rawBlockType = event.operation.source?.data?.type
+    if (
+      typeof rawBlockType === 'string' &&
+      rawBlockType in EDITOR_BLOCK_DEFINITIONS
+    ) {
+      setDraggedBlockType(rawBlockType as BlockType)
     }
   }
 
@@ -82,21 +88,23 @@ export default function BuildPage({ form, user }: BuildPageInput) {
 
     if (!targetId) return
 
-    // 2. Add a new block when a palette blueprint is dropped on the canvas or another block.
-    if (source?.data?.isBlueprint) {
-      const sourceType = source.data.type
-      if (typeof sourceType !== 'string' || !(sourceType in BLOCK_REGISTRY)) {
-        return
-      }
+    // 2. Add a new block when a sidebar block is dropped on the canvas or another block.
+    const isNewSidebarBlock = Boolean(source?.data?.isNewSidebarBlock)
+    if (isNewSidebarBlock) {
+      const rawBlockType = source?.data?.type
+      if (
+        typeof rawBlockType !== 'string' ||
+        !(rawBlockType in EDITOR_BLOCK_DEFINITIONS)
+      ) {return}
+      const validBlockType = rawBlockType as BlockType
 
-      const typedSourceType = sourceType as BlockType
-      const isCanvasTarget =
+      const isDroppedOnCanvas =
         targetId === CANVAS_DROPZONE_ID ||
         blocks.some((block) => block.id === targetId)
 
-      if (!isCanvasTarget) return
+      if (!isDroppedOnCanvas) return
 
-      addBlock(typedSourceType, BLOCK_REGISTRY[typedSourceType].label)
+      addBlock(validBlockType, EDITOR_BLOCK_DEFINITIONS[validBlockType].label)
       return
     }
 
@@ -131,10 +139,9 @@ export default function BuildPage({ form, user }: BuildPageInput) {
         />
 
         <DragOverlay>
-          {draggedBlockType ? (
+          {DraggedEditorBlock ? (
             <Box className="opacity-80 border-0 shadow-2xl scale-105 cursor-grabbing pointer-events-none bg-surface-base rounded-md">
-              {/* FIXED: We pass `undefined` for the block data, and `true` for isOverlay so the registry renders a static ghost */}
-              {BLOCK_REGISTRY[draggedBlockType].preview(undefined, true)}
+              <DraggedEditorBlock isOverlay={true} />
             </Box>
           ) : null}
         </DragOverlay>

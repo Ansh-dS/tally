@@ -4,22 +4,22 @@ import { useDraggable } from '@dnd-kit/react'
 import { Box } from '@primitives/Box/Box'
 import { Text } from '@primitives/Text/Text'
 import { BlockType } from '@utils/store'
-import { BLOCK_REGISTRY } from './blocks/blockRegistry'
+import { EDITOR_BLOCK_DEFINITIONS } from './blocks/editorBlockDefinitions'
 
-interface DraggablePaletteItemProps {
+interface DraggableSidebarBlockProps {
   type: BlockType
 }
 
-// Returns a dragable sidebar item which is wrapped around a card.
-export function DraggablePaletteItem({ type }: DraggablePaletteItemProps) {
-  const blockConfig = BLOCK_REGISTRY[type]
+// Returns a draggable sidebar block wrapped around a card.
+export function DraggableSidebarBlock({ type }: DraggableSidebarBlockProps) {
+  const blockConfig = EDITOR_BLOCK_DEFINITIONS[type]
 
   // NEW API: 'isDragging' is now 'isDragSource'
   const { ref, isDragSource } = useDraggable({
-    id: `palette-${type}`,
+    id: `sidebar-${type}`, // sidebar drag handle ID only; not saved as a block.id
     data: {
       type,
-      isBlueprint: true, // marks this drag as a new palette item rather than a canvas reorder
+      isNewSidebarBlock: true, // marks this drag as a new sidebar block rather than a canvas reorder
     },
   })
 

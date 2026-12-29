@@ -17,7 +17,7 @@ import {
 } from '@/lib/redis/visitor'
 
 // use registor here:
-export function LiveFieldRenderer({
+export function LiveFormBlock({
   block,
   disabled = false,
   questionNumber,
