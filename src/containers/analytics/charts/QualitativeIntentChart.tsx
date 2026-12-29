@@ -9,7 +9,6 @@
  * Props are passed in directly — no data fetching inside this component.
  */
 
-import React from 'react'
 import {
   BarChart,
   Bar,
@@ -22,7 +21,6 @@ import {
 } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import type { RechartsDataPoint } from '@/lib/ai/inputsAndOutputs'
-import { Card, CardContent, CardHeader } from '@primitives/Card/Card'
 import { Text } from '@primitives/Text/Text'
 import { Box } from '@primitives/Box/Box'
 import { Stack } from '@primitives/Stack/Stack'
@@ -31,7 +29,7 @@ import { Stack } from '@primitives/Stack/Stack'
 // CSS-var color tokens (valid for Recharts SVG fill/stroke props)
 // Resolved from the @theme block in global.css at runtime.
 // ─────────────────────────────────────────────────────────────────────────────
-const C = {
+const CHART_COLORS = {
   bar: 'var(--color-action-primary)',
   grid: 'var(--color-border-default)',
   axis: 'var(--color-fg-secondary)',
@@ -62,10 +60,10 @@ function CustomBarTooltip({ active, payload }: TooltipContentProps) {
 // Props
 // ─────────────────────────────────────────────────────────────────────────────
 export interface QualitativeIntentChartProps {
-  /** AI-clustered intent categories — from FormQualitativeInsight.intentTags */
+  /** Data points to render as horizontal bars */
   data: RechartsDataPoint[]
-  /** The original form question label shown in the card header */
-  questionLabel: string
+  /** Singular/plural unit label shown in the subtitle */
+  itemLabel?: { singular: string; plural: string }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -77,7 +75,7 @@ const MAX_CATEGORIES = 10 // cap display to keep the chart readable
 
 export default function QualitativeIntentChart({
   data,
-  questionLabel,
+  itemLabel = { singular: 'intent category', plural: 'intent categories' },
 }: QualitativeIntentChartProps) {
   // ── Empty state ─────────────────────────────────────────────────────────
   if (data.length === 0) {
@@ -100,7 +98,7 @@ export default function QualitativeIntentChart({
   const chartHeight = sorted.length * BAR_HEIGHT_PX + CHART_PADDING
 
   return (
-    <Box className="w-full pt-2 border-0 flex justify-center border-0">
+    <Box className="w-full pt-2 border-0 flex justify-center">
       <Stack
         justify="center"
         align="center"
@@ -108,8 +106,9 @@ export default function QualitativeIntentChart({
       >
         <Stack gap="sm" className="mb-2 w-full text-center">
           <Text variant="caption" color="secondary">
-            {sorted.length} intent{' '}
-            {sorted.length === 1 ? 'category' : 'categories'} identified
+            {sorted.length}{' '}
+            {sorted.length === 1 ? itemLabel.singular : itemLabel.plural}{' '}
+            identified
             {data.length > MAX_CATEGORIES && ` · showing top ${MAX_CATEGORIES}`}
           </Text>
         </Stack>
@@ -125,14 +124,14 @@ export default function QualitativeIntentChart({
               <CartesianGrid
                 horizontal={false}
                 strokeDasharray="3 3"
-                stroke={C.grid}
+                stroke={CHART_COLORS.grid}
                 strokeOpacity={0.6}
               />
 
               <XAxis
                 type="number"
-                tick={{ fill: C.axis, fontSize: 12 }}
-                axisLine={{ stroke: C.grid }}
+                tick={{ fill: CHART_COLORS.axis, fontSize: 12 }}
+                axisLine={{ stroke: CHART_COLORS.grid }}
                 tickLine={false}
                 allowDecimals={false}
               />
@@ -142,7 +141,7 @@ export default function QualitativeIntentChart({
                 dataKey="name"
                 width={152}
                 tick={{
-                  fill: C.axis,
+                  fill: CHART_COLORS.axis,
                   fontSize: 12,
                   textAnchor: 'start',
                   dx: -145,
@@ -157,12 +156,16 @@ export default function QualitativeIntentChart({
 
               <Tooltip
                 content={CustomBarTooltip}
-                cursor={{ fill: C.cursorFill, opacity: 0.35, radius: 4 }}
+                cursor={{
+                  fill: CHART_COLORS.cursorFill,
+                  opacity: 0.35,
+                  radius: 4,
+                }}
               />
 
               <Bar
                 dataKey="value"
-                fill={C.bar}
+                fill={CHART_COLORS.bar}
                 radius={[0, 4, 4, 0]}
                 maxBarSize={32}
                 isAnimationActive
@@ -173,7 +176,11 @@ export default function QualitativeIntentChart({
                 <LabelList
                   dataKey="value"
                   position="right"
-                  style={{ fill: C.axis, fontSize: 12, fontWeight: 500 }}
+                  style={{
+                    fill: CHART_COLORS.axis,
+                    fontSize: 12,
+                    fontWeight: 500,
+                  }}
                 />
               </Bar>
             </BarChart>

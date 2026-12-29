@@ -81,17 +81,12 @@ function CustomPieTooltip({ active, payload }: TooltipContentProps) {
 export interface SentimentChartProps {
   /** Exactly 3 entries: Positive, Neutral, Negative — from FormQualitativeInsight.sentimentSplit */
   data: SentimentDataPoint[]
-  /** The original form question label shown in the card header */
-  questionLabel: string
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Component
 // ─────────────────────────────────────────────────────────────────────────────
-export default function SentimentChart({
-  data,
-  questionLabel,
-}: SentimentChartProps) {
+export default function SentimentChart({ data }: SentimentChartProps) {
   const total = data.reduce((sum, d) => sum + d.value, 0)
 
   // ── Empty state ─────────────────────────────────────────────────────────
@@ -173,7 +168,8 @@ export default function SentimentChart({
         >
           {data.map((entry) => {
             const config = SENTIMENT_CONFIG[entry.name]
-            const pct = total > 0 ? Math.round((entry.value / total) * 100) : 0
+            const percentage =
+              total > 0 ? Math.round((entry.value / total) * 100) : 0
 
             return (
               <div
@@ -190,7 +186,7 @@ export default function SentimentChart({
                   {entry.name}
                 </Text>
                 <Text variant="label" weight="bold" className={config.text}>
-                  {pct}%
+                  {percentage}%
                 </Text>
                 <Text variant="caption" color="secondary">
                   ({entry.value})

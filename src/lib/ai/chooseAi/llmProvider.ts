@@ -1,6 +1,6 @@
 import { InsightType } from '../prompts'
 import { groqResponse } from '../llms/groq'
-import { ApiResponse } from '@/lib/utils/apiResponse'
+import { ApiResponse, errorResponse } from '@/lib/utils/apiResponse'
 export type llmModels = 'Gemini' | 'Groq' | 'OpenAi' | 'Grok'
 
 export interface AiInputs {
@@ -10,10 +10,9 @@ export interface AiInputs {
   data?: unknown
 }
 
-type ResponseFunction<T> = () => Promise<T>
+type ProviderRequest<T> = () => Promise<T>
 
-// we can ask three tyeps of questions
-// for each we need to different type of output.
+// Route AI insight requests to the selected LLM provider.
 export async function aiResponse({
   question,
   modelName,
@@ -21,9 +20,10 @@ export async function aiResponse({
   data,
 }: AiInputs) {
   if (!question) question = ''
+
   switch (modelName) {
     case 'Groq':
-      return await structureAiResponse(() =>
+      return await runProviderSafely(() =>
         groqResponse({
           featureType: featureType,
           questionAsked: question,
@@ -33,17 +33,26 @@ export async function aiResponse({
     case 'Gemini':
     case 'Grok':
     case 'OpenAi':
+      return errorResponse({
+        statusCode: 501,
+        message: `LLM provider '${modelName}' is not implemented yet.`,
+      })
   }
 }
 
-async function structureAiResponse<T>(
-  responseFuntion: ResponseFunction<T>
+async function runProviderSafely<T>(
+  runRequest: ProviderRequest<T>
 ): Promise<Partial<ApiResponse> | null> {
   try {
-    const response = (await responseFuntion()) as Partial<ApiResponse>
+    const response = (await runRequest()) as Partial<ApiResponse>
     return response
   } catch (err) {
-    console.error("Can't able to structure aiResponse.")
-    return null
+    console.error('AI provider request failed:', err)
+    return errorResponse({
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Unexpected error while calling the AI provider.',
+    })
   }
 }
