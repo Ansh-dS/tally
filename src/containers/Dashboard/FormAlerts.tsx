@@ -8,11 +8,11 @@ import { DataList, DataListItem } from '@primitives/DataList/DataList'
 import { EmptyState } from '@primitives/EmptyState/EmptyState'
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { type aiDropOffSummary } from '@/lib/ai/inputsAndOutputs'
+import { type AiDropOffSummary } from '@/lib/ai/inputsAndOutputs'
 
 interface SheetContentInput {
   setAssistantOpen: (open: boolean) => void
-  dropOffs: aiDropOffSummary
+  dropOffs: AiDropOffSummary
   formsCount: number
 }
 

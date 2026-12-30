@@ -1,11 +1,10 @@
 import { CheckSquare } from 'lucide-react'
-import { Checkbox } from '@primitives/Checkbox/Checkbox'
 import { CheckboxPreview } from './CheckboxPreview'
 import { CheckboxSettings } from './CheckboxSettings'
-export const CheckboxBlock = {
+
+export const checkboxBlockDefinition = {
   label: 'Multiple Choice',
   icon: CheckSquare,
-  component: Checkbox,
-  preview: CheckboxPreview,
+  EditorBlockComponent: CheckboxPreview,
   settings: CheckboxSettings,
 }

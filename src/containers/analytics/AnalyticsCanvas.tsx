@@ -14,9 +14,9 @@ import { Alert } from '@/components/ui/Alert/Alert'
 import { Stack } from '@primitives/Stack/Stack'
 import { Stat } from '@primitives/Stat/Stat'
 import { Text } from '@primitives/Text/Text'
-import { Download, AlertCircle, Sparkles } from 'lucide-react'
+import { Download, AlertCircle } from 'lucide-react'
 import type {
-  FormAggregationResult,
+  FormAnalyticsSummary,
   RechartsDataArray,
   BinaryStatData,
   RawTextArray,
@@ -24,14 +24,13 @@ import type {
 import type { FormQualitativeInsight } from '@/lib/ai/inputsAndOutputs'
 import LazyChartCard from './charts/LazyChartCard'
 import QualitativeIntentChart from './charts/QualitativeIntentChart'
-import SentimentChart from './charts/SentimentChart'
 import BinaryStatWidget from './charts/BinaryStatWidget'
 import LongTextAnalyticsCard from './charts/LongTextAnalyticsCard'
 import { DB_TYPE_TO_FORM_BLOCK_TYPE } from '@/lib/analytics/types'
 import { EmptyState } from '@/components/ui/EmptyState/EmptyState'
 
 export interface AnalyticsCanvasProps {
-  data: FormAggregationResult
+  data: FormAnalyticsSummary
   isDemo?: boolean
 }
 
@@ -45,12 +44,19 @@ export default function AnalyticsCanvas({
     conversionRate,
     layout,
     formInsight,
-    aggregatedBlocks,
+    questionSummaries,
   } = data
 
   const hasSubmissions = totalSubmissions > 0
   const isColdStart = totalSubmissions < 10
-  const badgeLabel = isDemo ? 'Demo Data' : hasSubmissions ? 'Active' : 'Draft'
+
+  let badgeLabel: 'Demo Data' | 'Active' | 'Draft' = 'Draft'
+  if (isDemo) {
+    badgeLabel = 'Demo Data'
+  } else if (hasSubmissions) {
+    badgeLabel = 'Active'
+  }
+
   const badgeColor = badgeLabel === 'Demo Data' ? 'warning' : 'default'
   const badgeSize = isDemo ? 'md' : 'sm'
   const badgeStyle = isDemo ? 'opacity-50 bg-transparent' : ''
@@ -137,13 +143,8 @@ export default function AnalyticsCanvas({
         </Stack>
       )}
 
-<<<<<<< Updated upstream
-      {/* ── Bigger components started. ─────────────────────────────────────── */}
-      {!isColdStart && !isAiProcessing && (
-=======
       {/* ── Question Analysis Section ────────────────────────────────────────── */}
       {!isColdStart && (
->>>>>>> Stashed changes
         <Stack className="px-0 sm:px-2 w-full mt-4 sm:mt-8">
           <Stack className="w-full">
             <Text variant={'h2'} weight={'bold'}>
@@ -156,7 +157,7 @@ export default function AnalyticsCanvas({
             >
               {safeLayout.map((block) => {
                 const blockType = DB_TYPE_TO_FORM_BLOCK_TYPE[block.type]
-                const blockData = aggregatedBlocks[block.id]
+                const blockData = questionSummaries[block.id]
 
                 if (!blockData || !blockData.data) return null
 
@@ -167,15 +168,16 @@ export default function AnalyticsCanvas({
                       | Record<string, FormQualitativeInsight>
                       | undefined
                     const insight = globalSummary?.[block.id]
-                    const rawResponses: string[] = Array.isArray(blockData.data)
-                      ? (blockData.data as Array<string | { value?: string }>)
-                          .map((item) =>
-                            typeof item === 'string'
-                              ? item
-                              : (item?.value ?? '')
-                          )
-                          .filter(Boolean)
-                      : []
+
+                    // Extract non-empty string responses produced by the analytics reducer.
+                    const rawResponses: string[] = []
+                    if (Array.isArray(blockData.data)) {
+                      for (const item of blockData.data) {
+                        if (typeof item === 'string' && item.length > 0) {
+                          rawResponses.push(item)
+                        }
+                      }
+                    }
 
                     return (
                       <LongTextAnalyticsCard
@@ -190,7 +192,7 @@ export default function AnalyticsCanvas({
                     )
                   }
 
-                  // 2.
+                  // 2. Choice blocks (option frequency bar chart)
                   case 'SINGLE CHOICE':
                   case 'MULTIPLE CHOICE':
                   case 'SELECT MENU':
@@ -202,7 +204,7 @@ export default function AnalyticsCanvas({
                       >
                         <QualitativeIntentChart
                           data={blockData.data as RechartsDataArray}
-                          questionLabel={block.label}
+                          itemLabel={{ singular: 'option', plural: 'options' }}
                         />
                       </LazyChartCard>
                     )
@@ -221,7 +223,7 @@ export default function AnalyticsCanvas({
                       </LazyChartCard>
                     )
 
-                  // 3.
+                  // 3. Short text and email blocks (paginated raw response table)
                   case 'SHORT TEXT':
                   case 'EMAIL FIELD': {
                     const rows = blockData.data as RawTextArray
