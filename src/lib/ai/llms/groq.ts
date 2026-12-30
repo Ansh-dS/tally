@@ -66,8 +66,8 @@ export async function groqResponse({
       data: parsedJson,
     })
   } catch (err) {
-    const rich = handleGroqError(err)
-    console.error('GroqAi is generating error', rich)
-    return rich
+    const errorResponse = handleGroqError(err)
+    console.error('Groq AI request failed:', errorResponse)
+    return errorResponse
   }
 }

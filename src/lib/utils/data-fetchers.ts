@@ -5,7 +5,7 @@ import { FormBlock } from '@utils/store'
 import { redirect } from 'next/navigation'
 import { handleQueryError } from '../db/query-error'
 import { type DashboardDropoffInsight } from '../ai/inputsAndOutputs'
-import { type aiDropOffSummary } from '../ai/inputsAndOutputs'
+import { type AiDropOffSummary } from '../ai/inputsAndOutputs'
 import redisClient from '@redis/redis-connection'
 type DashboardForm = {
   id: string
@@ -289,7 +289,7 @@ export async function getFormsAndDashboardStats(
 
 export async function getDropOffAlerts(
   userId: string
-): Promise<aiDropOffSummary> {
+): Promise<AiDropOffSummary> {
   try {
     //1.Querying our indexed time-series ledger directly on the server
     const latestInsight = await prismaClient.userInsight.findFirst({

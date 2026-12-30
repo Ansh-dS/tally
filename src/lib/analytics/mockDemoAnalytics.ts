@@ -2,14 +2,14 @@
  * analytics/mockDemoAnalytics.ts
  *
  * Rich, fully-typed seed data used when a form has zero submissions.
- * Satisfies `FormAggregationResult` exactly — no casts.
+ * Satisfies `FormAnalyticsSummary` exactly — no casts.
  *
  * Block IDs are stable strings so they always match the layout keys.
  */
 
-import type { FormAggregationResult } from '@/lib/analytics/types'
+import type { FormAnalyticsSummary } from '@/lib/analytics/types'
 
-// ── Stable block IDs (layout ↔ aggregatedBlocks must share the same keys) ──
+// ── Stable block IDs (layout ↔ questionSummaries must share the same keys) ──
 const BID = {
   source: 'demo-block-source',
   features: 'demo-block-features',
@@ -19,7 +19,7 @@ const BID = {
   feedback: 'demo-block-feedback',
 } as const
 
-export const mockDemoAnalytics: FormAggregationResult = {
+export const mockDemoAnalytics: FormAnalyticsSummary = {
   // ── Identity ──────────────────────────────────────────────────────────────
   formId: 'demo',
 
@@ -100,7 +100,7 @@ export const mockDemoAnalytics: FormAggregationResult = {
   ],
 
   // ── Aggregated block data ─────────────────────────────────────────────────
-  aggregatedBlocks: {
+  questionSummaries: {
     [BID.source]: {
       blockType: 'SINGLE CHOICE',
       questionLabel: 'How did you hear about us?',

@@ -8,14 +8,13 @@ import { Box } from '@primitives/Box/Box'
 import { Switch } from '@primitives/Switch/Switch'
 import { X, Plus } from 'lucide-react'
 
-export const EditableTitle = ({
+export const BlockTitleLabel = ({
   block,
   isOverlay,
   defaultText,
 }: {
   block?: FormBlock
   isOverlay?: boolean
-  updateBlock?: UpdateBlockFn
   defaultText: string
 }) => {
   // Ghost State (Dragging)
@@ -86,7 +85,7 @@ export const OptionsPreview = ({
 export const OptionsManager = ({
   block,
   updateBlock,
-  className: style,
+  className,
 }: {
   block: FormBlock
   updateBlock: UpdateBlockFn
@@ -95,11 +94,12 @@ export const OptionsManager = ({
   const options = block?.data?.options || ['Option 1', 'Option 2']
 
   return (
-    <Stack gap="sm" className={style}>
+    <Stack gap="sm" className={className}>
+      {/* 1. Render section label and add-option button */}
       <Text variant="label" weight="semibold">
         Choices
       </Text>
-      <Box className="border-0 w-full bg-trasparent flex justify-center">
+      <Box className="border-0 w-full bg-transparent flex justify-center">
         <Button
           variant="ghost"
           size="icon"
@@ -117,6 +117,7 @@ export const OptionsManager = ({
         ></Button>
       </Box>
 
+      {/* 2. Render editable rows with a delete button when more than one option exists */}
       <Stack gap={'sm'}>
         {options.map((opt, i) => (
           <Stack key={i} gap={'sm'} direction={'horizontal'}>
@@ -142,7 +143,7 @@ export const OptionsManager = ({
                   })
                 }}
                 color={'danger'}
-                className="bg-trasparent active:bg-status-danger/30 hover:bg-status-danger/15 rounded-full "
+                className="bg-transparent active:bg-status-danger/30 hover:bg-status-danger/15 rounded-full "
                 startIcon={<X />}
               ></Button>
             )}
@@ -157,14 +158,14 @@ export const OptionsManager = ({
 export const ChangeTitle = ({
   block,
   updateBlock,
-  className: style,
+  className,
 }: {
   block: FormBlock
   updateBlock: UpdateBlockFn
   className?: string
 }) => {
   return (
-    <Stack gap="sm" className={style}>
+    <Stack gap="sm" className={className}>
       <Text variant="label" weight="semibold">
         Question Label
       </Text>

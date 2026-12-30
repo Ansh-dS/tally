@@ -14,14 +14,14 @@ import { MessagesSquare, Plus, Sparkles, TrendingDown } from 'lucide-react'
 
 import { AiChat } from './components/AiChat'
 import AnalyticsCanvas from '@/containers/analytics/AnalyticsCanvas'
-import type { FormAggregationResult } from '@/lib/analytics/types'
+import type { FormAnalyticsSummary } from '@/lib/analytics/types'
 const sidebarItems = [{ icon: Sparkles, label: 'AI Insights', active: true }]
 
 export default function EditorResultPage({
   data,
   isDemo,
 }: {
-  data: FormAggregationResult
+  data: FormAnalyticsSummary
   isDemo?: boolean
 }) {
   const [assistantOpen, setAssistantOpen] = useState(false)

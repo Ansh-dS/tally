@@ -20,7 +20,7 @@ import { Box } from '@primitives/Box/Box'
 import { Text } from '@primitives/Text/Text'
 import { Stack } from '@primitives/Stack/Stack'
 import { useState } from 'react'
-import { LiveFieldRenderer } from '@/containers/editor/sharePage/LiveFieldRender'
+import { LiveFormBlock } from '@/containers/editor/sharePage/LiveFormBlock'
 import { useRef, useCallback } from 'react'
 
 export default function FlexibleScreen() {
@@ -143,7 +143,7 @@ export default function FlexibleScreen() {
         {/* THE FORM BLOCKS */}
         <Stack className="gap-10 p-l">
           {blocks.map((block, index) => (
-            <LiveFieldRenderer
+            <LiveFormBlock
               key={block.id}
               block={block}
               questionNumber={index}

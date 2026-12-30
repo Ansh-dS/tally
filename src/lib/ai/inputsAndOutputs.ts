@@ -25,7 +25,7 @@ export interface FormQualitativeInsight {
 // feature 1.
 interface Feature1Inputs {
   data: WorkspaceStats
-  modleName: llmModels
+  modelName: llmModels
   featureType: InsightType
 }
 
@@ -41,13 +41,13 @@ export interface Feature2Inputs {
 
 // Outputs of Ai .
 // feature 1
-export interface aiDropOffSummary {
+export interface AiDropOffSummary {
   status: 'success' | 'error'
   data: DashboardDropoffInsight | null
   message: string
 }
 
-export interface aiFormQualitativeSummary {
+export interface AiFormQualitativeSummary {
   status: 'success' | 'error'
   data: FormQualitativeInsight | null
   message: string

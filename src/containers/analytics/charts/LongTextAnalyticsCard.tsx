@@ -1,13 +1,11 @@
 'use client'
 
-import React, { useState } from 'react'
-import { Sparkles, RefreshCw, AlertCircle, MessageSquare } from 'lucide-react'
-import { Card, CardContent } from '@primitives/Card/Card'
+import { useState } from 'react'
+import { Sparkles, AlertCircle, MessageSquare } from 'lucide-react'
 import { Text } from '@primitives/Text/Text'
 import { Box } from '@primitives/Box/Box'
 import { Stack } from '@primitives/Stack/Stack'
 import { Button } from '@primitives/Button/Button'
-import { Badge } from '@primitives/Badge/Badge'
 import { Alert } from '@/components/ui/Alert/Alert'
 import { Spinner } from '@/components/ui/Spinner/Spinner'
 import type { FormQualitativeInsight } from '@/lib/ai/inputsAndOutputs'
@@ -43,11 +41,7 @@ export default function LongTextAnalyticsCard({
 
   const handleGenerate = async () => {
     if (isDemo) {
-      // In demo mode, simulate quick generation if needed
-      setIsLoading(true)
-      setTimeout(() => {
-        setIsLoading(false)
-      }, 1000)
+      setError('AI insight generation is disabled in demo mode.')
       return
     }
 
@@ -104,43 +98,21 @@ export default function LongTextAnalyticsCard({
           </Alert>
         )}
 
-        {insight ? (
+        {/* 1. Show generated summary and charts when analysis is already available. */}
+        {insight && (
           <Stack align="stretch" className="gap-8 w-full">
-            {/* ── Executive Summary Callout ──────────────────────────────── */}
             {insight.executiveSummary && (
               <Box className="rounded-medium p-4 sm:p-5 bg-surface-sunken border border-border-default">
                 <Stack align="stretch" className="gap-2">
                   <Stack
                     direction="horizontal"
                     align="center"
-                    className="w-full justify-between"
+                    className="gap-2"
                   >
-                    <Stack
-                      direction="horizontal"
-                      align="center"
-                      className="gap-2"
-                    >
-                      <Sparkles className="w-4 h-4 text-action-primary" />
-                      <Text variant="caption" weight="semibold" color="primary">
-                        AI Executive Summary
-                      </Text>
-                    </Stack>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      startIcon={
-                        isLoading ? (
-                          <Spinner size="sm" variant="riverside" />
-                        ) : (
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        )
-                      }
-                      disabled={isLoading}
-                      onClick={handleGenerate}
-                      className="text-xs text-text-secondary"
-                    >
-                      {isLoading ? 'Re-analyzing...' : 'Refresh'}
-                    </Button>
+                    <Sparkles className="w-4 h-4 text-action-primary" />
+                    <Text variant="caption" weight="semibold" color="primary">
+                      AI Executive Summary
+                    </Text>
                   </Stack>
                   <Text
                     variant="body"
@@ -153,24 +125,19 @@ export default function LongTextAnalyticsCard({
               </Box>
             )}
 
-            {/* ── Visual Charts ────────────────────────────────────────── */}
             <Stack align="stretch" className="gap-8 w-full">
               {insight.intentTags && insight.intentTags.length > 0 && (
-                <QualitativeIntentChart
-                  data={insight.intentTags}
-                  questionLabel={`${blockLabel} (Intent)`}
-                />
+                <QualitativeIntentChart data={insight.intentTags} />
               )}
               {insight.sentimentSplit && insight.sentimentSplit.length > 0 && (
-                <SentimentChart
-                  data={insight.sentimentSplit}
-                  questionLabel={`${blockLabel} (Sentiment)`}
-                />
+                <SentimentChart data={insight.sentimentSplit} />
               )}
             </Stack>
           </Stack>
-        ) : responseCount === 0 ? (
-          /* ── Empty State: No Responses ────────────────────────────────── */
+        )}
+
+        {/* 2. Show an empty state when there are no responses yet. */}
+        {!insight && responseCount === 0 && (
           <Box className="flex flex-col h-44 w-full items-center justify-center rounded-medium bg-surface-sunken border border-dashed border-border-default p-6 text-center">
             <MessageSquare className="w-8 h-8 text-text-muted mb-2" />
             <Text variant="body" color="secondary" weight="medium">
@@ -181,8 +148,10 @@ export default function LongTextAnalyticsCard({
               qualitative insights.
             </Text>
           </Box>
-        ) : (
-          /* ── Actionable CTA: Ready for AI Analysis ───────────────────── */
+        )}
+
+        {/* 3. Otherwise show the CTA button to trigger AI analysis. */}
+        {!insight && responseCount > 0 && (
           <Box className="rounded-medium p-6 sm:p-8 bg-surface-sunken border border-border-default text-center">
             <Stack
               align="center"

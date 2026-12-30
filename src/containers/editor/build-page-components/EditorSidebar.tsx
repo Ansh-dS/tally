@@ -5,7 +5,7 @@ import { Text } from '@primitives/Text/Text'
 import { Stack } from '@primitives/Stack/Stack'
 import { Box } from '@primitives/Box/Box'
 import { Plus } from 'lucide-react'
-import { DraggablePaletteItem } from '../DraggablePalletItem'
+import { DraggableSidebarBlock } from '../DraggableSidebarBlock'
 import { BlockType } from '@utils/store'
 import { useState } from 'react'
 
@@ -69,7 +69,7 @@ export function EditorSidebar() {
               {/* 3. The Draggable Grid */}
               <Box className="grid grid-cols-2 gap-m border-0">
                 {category.items.map((type) => (
-                  <DraggablePaletteItem key={type} type={type} />
+                  <DraggableSidebarBlock key={type} type={type} />
                 ))}
               </Box>
             </Box>

@@ -2,24 +2,23 @@ import { MousePointer2 } from 'lucide-react'
 import { Button } from '@primitives/Button/Button'
 import { Stack } from '@primitives/Stack/Stack'
 import { Box } from '@primitives/Box/Box'
-import { type FormBlock, type UpdateBlockFn } from '@utils/store'
-import { EditableTitle } from '@/containers/editor/common-functions'
+import { type FormBlock } from '@utils/store'
+import { BlockTitleLabel } from '@/containers/editor/common-functions'
 import { ButtonSettings } from './ButtonSettings'
-export const ButtonBlock = {
-  label: 'Action Button',
-  icon: MousePointer2,
-  component: Button,
-  preview: (
-    block?: FormBlock,
-    isOverlay?: boolean,
-    updateBlock?: UpdateBlockFn
-  ) => (
+
+function ButtonEditorBlock({
+  block,
+  isOverlay,
+}: {
+  block?: FormBlock
+  isOverlay?: boolean
+}) {
+  return (
     <Box className={`w-full border-0 ${isOverlay ? 'opacity-80' : ''}`}>
       <Stack gap="sm">
-        <EditableTitle
+        <BlockTitleLabel
           block={block}
           isOverlay={isOverlay}
-          updateBlock={updateBlock}
           defaultText="Submit Action"
         />
         <Button
@@ -31,6 +30,12 @@ export const ButtonBlock = {
         </Button>
       </Stack>
     </Box>
-  ),
+  )
+}
+
+export const buttonBlockDefinition = {
+  label: 'Action Button',
+  icon: MousePointer2,
+  EditorBlockComponent: ButtonEditorBlock,
   settings: ButtonSettings,
 }

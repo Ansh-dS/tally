@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { DragDropProvider, DragOverlay } from '@dnd-kit/react'
 import { useStore } from '@utils/store'
-import { BLOCK_REGISTRY } from '../blocks/blockRegistry'
+import { EDITOR_BLOCK_DEFINITIONS } from '../blocks/editorBlockDefinitions'
 import { BlockType } from '@utils/store'
-import EditorCanvas from './EditorCanvas'
+import EditorCanvas, { CANVAS_DROPZONE_ID } from './EditorCanvas'
 import { EditorSidebar } from './EditorSidebar'
 import { EditorForm } from '@utils/data-fetchers'
 import { AuthorizedUser } from '@actions/dashboard'
@@ -16,28 +16,29 @@ import { Text } from '@primitives/Text/Text'
 import { Sidebar } from '@primitives/Sidebar/Sidebar'
 import { EmptyState } from '@primitives/EmptyState/EmptyState'
 
+type DragStartHandler = NonNullable<
+  ComponentProps<typeof DragDropProvider>['onDragStart']
+>
+type DragEndHandler = NonNullable<
+  ComponentProps<typeof DragDropProvider>['onDragEnd']
+>
+
 interface BuildPageInput {
   form: EditorForm | null
   user: AuthorizedUser
 }
 export default function BuildPage({ form, user }: BuildPageInput) {
-  // as we can't use "[]" on "typesof " so we use compoentProps.
-  type DragStartHandler = NonNullable<
-    ComponentProps<typeof DragDropProvider>['onDragStart']
-  >
-  type DragEndHandler = NonNullable<
-    ComponentProps<typeof DragDropProvider>['onDragEnd']
-  >
-
-  // we set some value to start overlay and adds null to end overlay
-  const [activeType, setActiveType] = useState<BlockType | null>(null)
+  // Store the block type being dragged so DragOverlay can render its ghost preview.
+  const [draggedBlockType, setDraggedBlockType] = useState<BlockType | null>(
+    null
+  )
   const [isCollapsed, setCollapsed] = useState(false)
 
   // zustand store.
   const blocks = useStore((state) => state.blocks)
   const setBlocks = useStore((state) => state.setBlocks)
   const setTitle = useStore((state) => state.setTitle)
-  const setDescription = useStore((state) => state.setDescrition)
+  const setDescription = useStore((state) => state.setDescription)
   const addBlock = useStore((state) => state.addBlock)
   const reorderBlocks = useStore((state) => state.reorderBlocks)
   const updateBlock = useStore((state) => state.updateBlock) // New: Needed for the settings to save changes
@@ -46,9 +47,12 @@ export default function BuildPage({ form, user }: BuildPageInput) {
   // New: Find the actual block object from the store
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId)
   const formId = !form ? 'new' : form.id
-  // New:Get the correct Settings component from the Registry
+  // New:Get the correct Settings component from the definitions map
   const SettingsComponent = selectedBlock
-    ? BLOCK_REGISTRY[selectedBlock.type].settings
+    ? EDITOR_BLOCK_DEFINITIONS[selectedBlock.type].settings
+    : null
+  const DraggedEditorBlock = draggedBlockType
+    ? EDITOR_BLOCK_DEFINITIONS[draggedBlockType].EditorBlockComponent
     : null
 
   useEffect(() => {
@@ -63,60 +67,54 @@ export default function BuildPage({ form, user }: BuildPageInput) {
     }
   }, [form, setBlocks, setTitle, setDescription])
 
-  // Fires when the drag operation starts
-  /*
-      if component name exist then change state to draggable.
-      so we can see an overlay.
-  */
+  // Show the matching block preview in DragOverlay when a drag starts.
   const handleDragStart: DragStartHandler = (event) => {
-    // event.source instead of event.operation.source
-    const sourceType = event.operation.source?.data?.type
-    if (typeof sourceType === 'string' && sourceType in BLOCK_REGISTRY) {
-      setActiveType(sourceType as BlockType)
+    const rawBlockType = event.operation.source?.data?.type
+    if (
+      typeof rawBlockType === 'string' &&
+      rawBlockType in EDITOR_BLOCK_DEFINITIONS
+    ) {
+      setDraggedBlockType(rawBlockType as BlockType)
     }
   }
 
-  // Fires when the item is dropped.
-  // we are storing the new component in zustand.
+  // Handle dropping a new palette block or reordering an existing canvas block.
   const handleDragEnd: DragEndHandler = (event) => {
-    // event.source and event.target instead of event.operation
+    // 1. Read drag source and target, and clear the active overlay preview.
     const source = event.operation.source
     const target = event.operation.target
     const targetId = target?.id == null ? null : String(target.id)
-    setActiveType(null)
+    setDraggedBlockType(null)
 
     if (!targetId) return
 
-    /* 1.isBlueprint:
-              a. this we only get when we are drag a new element 
-              b. not when we are sorting.
-          2.can add the new block/component in dropzone area or over another block.
-        */
-    if (source?.data?.isBlueprint) {
-      const sourceType = source.data.type
-      if (typeof sourceType !== 'string' || !(sourceType in BLOCK_REGISTRY)) {
-        return
-      }
-      const typedSourceType = sourceType as BlockType
-      const isCanvasTarget =
-        targetId === 'canvas-dropzone' ||
+    // 2. Add a new block when a sidebar block is dropped on the canvas or another block.
+    const isNewSidebarBlock = Boolean(source?.data?.isNewSidebarBlock)
+    if (isNewSidebarBlock) {
+      const rawBlockType = source?.data?.type
+      if (
+        typeof rawBlockType !== 'string' ||
+        !(rawBlockType in EDITOR_BLOCK_DEFINITIONS)
+      ) {return}
+      const validBlockType = rawBlockType as BlockType
+
+      const isDroppedOnCanvas =
+        targetId === CANVAS_DROPZONE_ID ||
         blocks.some((block) => block.id === targetId)
 
-      if (!isCanvasTarget) return
+      if (!isDroppedOnCanvas) return
 
-      addBlock(typedSourceType, BLOCK_REGISTRY[typedSourceType].label)
+      addBlock(validBlockType, EDITOR_BLOCK_DEFINITIONS[validBlockType].label)
       return
     }
 
-    /* when we are sorting no new elment/component*/
+    // 3. Reorder existing canvas blocks when both source and target exist on the canvas.
     if (!source?.id) return
     const sourceId = String(source.id)
-
     const sourceIndex = blocks.findIndex((block) => block.id === sourceId)
     const targetIndex = blocks.findIndex((block) => block.id === targetId)
 
     if (sourceIndex >= 0 && targetIndex >= 0) {
-      // Reordering existing items on the canvas
       reorderBlocks(sourceIndex, targetIndex)
     }
   }
@@ -127,33 +125,6 @@ export default function BuildPage({ form, user }: BuildPageInput) {
       direction="horizontal"
       className="w-full flex-1 h-[calc(100vh-4rem)] min-w-0 overflow-hidden border-0"
     >
-      {/*
-                    1.first element under header:
-                        w-70: 17.5rem=> the default unit is rem in tailwind.
-                    2.DragDropProvider: enables drag and drop interactions for its children.
-                    3. imside this we use event function which responds to the interactions. 
-                    4. can customize behaviour with below: 
-                        plugins, sensors, and modifiers:
-                            accepts function or array.
-                */}
-
-      {/* sensor takes an input an convert it into drag and drop 
-                    inputs?:
-                        1. using mouse. 
-                        2. using keyboard.
-                */}
-
-      {/* Need the below for pointerSensor
-                    DragDropManger:
-                        manages all thie interaction b/w  drag and drop
-                        we fist cratee a manager instance:
-                            while creating we can do three configuration:
-                                1. sensor 
-                                2. modifier
-                                3. plugin
-
-                    manager.monitor.EventName
-                */}
       <DragDropProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         {/*i. leftmost sidebar (hidden on mobile) */}
         <Box className="hidden md:flex h-full border-0">
@@ -168,10 +139,9 @@ export default function BuildPage({ form, user }: BuildPageInput) {
         />
 
         <DragOverlay>
-          {activeType ? (
+          {DraggedEditorBlock ? (
             <Box className="opacity-80 border-0 shadow-2xl scale-105 cursor-grabbing pointer-events-none bg-surface-base rounded-md">
-              {/* FIXED: We pass `undefined` for the block data, and `true` for isOverlay so the registry renders a static ghost */}
-              {BLOCK_REGISTRY[activeType].preview(undefined, true)}
+              <DraggedEditorBlock isOverlay={true} />
             </Box>
           ) : null}
         </DragOverlay>
