@@ -8,7 +8,7 @@ description: >-
   editing source code, writing plans, or running code reviews.
 ---
 # Low-Level Data Flow → Excalidraw Clipboard JSON
-
+ 
 Given a feature name, file name, or function from the project, perform a deep dive into its internal flow (sub-functions, utilities, variables, and key conditionals) and output a **single copy-pasteable `excalidraw/clipboard` JSON block**.
 
 ## Step 1: Analyze the Flow (Content Rules)
