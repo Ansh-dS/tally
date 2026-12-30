@@ -73,8 +73,8 @@ function convertAnswerToBoolean(value: AnswerValue): boolean {
   return value === true || value === 'true' || value === 1 || value === 'on'
 }
 
-// Phase 1: Pre-create one empty entry per answerable block so questions with 0 answers still appear.
-function createEmptyAnswerMapByQuestion(
+// Phase 1: Pre-create one empty summary bucket per block so questions with 0 answers still appear.
+function createEmptySummaryBucketForEachBlock(
   blocks: FormBlock[]
 ): Record<string, QuestionBucket> {
   const buckets: Record<string, QuestionBucket> = {}
@@ -138,8 +138,8 @@ function createEmptyAnswerMapByQuestion(
   return buckets
 }
 
-// Phase 2: Group every submission's answers under the matching question ID.
-function groupSubmissionAnswersByQuestion(
+// Phase 2: Fill each empty bucket with the matching raw answers from every submission.
+function fillEmptyBucketsWithRawAnswers(
   buckets: Record<string, QuestionBucket>,
   submissions: { id: string; data: Prisma.JsonValue; createdAt: Date }[]
 ): Record<string, QuestionBucket> {
@@ -186,8 +186,8 @@ function groupSubmissionAnswersByQuestion(
   return buckets
 }
 
-// Phase 3: Convert grouped answers into typed chart/table data preserving form order.
-function convertGroupedAnswersToChartData(
+// Phase 3: Build typed question summaries from filled buckets while preserving form order.
+function buildQuestionSummariesFromBuckets(
   blocks: FormBlock[],
   filledBuckets: Record<string, QuestionBucket>
 ): FormAnalyticsSummary['questionSummaries'] {
@@ -250,14 +250,14 @@ export function summarizeFormResponses(
   const safeBlocks = Array.isArray(blocks) ? blocks : []
 
   // 2. Run the three summary phases in order.
-  const emptyAnswersByQuestion = createEmptyAnswerMapByQuestion(safeBlocks)
-  const answersByQuestion = groupSubmissionAnswersByQuestion(
-    emptyAnswersByQuestion,
+  const emptyBuckets = createEmptySummaryBucketForEachBlock(safeBlocks)
+  const filledBuckets = fillEmptyBucketsWithRawAnswers(
+    emptyBuckets,
     submissions
   )
-  const questionSummaries = convertGroupedAnswersToChartData(
+  const questionSummaries = buildQuestionSummariesFromBuckets(
     safeBlocks,
-    answersByQuestion
+    filledBuckets
   )
 
   // 3. Compute the overall form conversion rate.

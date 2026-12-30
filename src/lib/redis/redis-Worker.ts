@@ -1,17 +1,17 @@
 // This is independent file which we have to start using another terminal and command.
 import { Worker, Job } from 'bullmq'
 import { redisOptions } from '@redis/redis-connection'
-import { formJob, visitorJob } from './redis-Queue'
+import { FormJob, VisitorJob } from './redis-Queue'
 import { syncFormToDatabase, syncVisitorProgress } from './redis-worker-utils'
 import {
-  processAiDropOffsProducer,
-  processAiDropOffsConsumer,
+  enqueueNightlyDropOffJobs,
+  generateAndSaveDropOffInsight,
 } from './aiDropOffs'
 
 // 1. formWorker.
-const formWorker = new Worker<formJob>(
+const formWorker = new Worker<FormJob>(
   'formQueue',
-  async (job: Job<formJob>) => {
+  async (job: Job<FormJob>) => {
     const { jobId } = job.data // asking data from queue.
     await syncFormToDatabase(jobId)
   },
@@ -31,9 +31,9 @@ formWorker.on('error', (err) =>
 )
 
 // 2. visitorWorker
-const visitorWorker = new Worker<visitorJob>(
+const visitorWorker = new Worker<VisitorJob>(
   'visitorQueue',
-  async (job: Job<visitorJob>) => {
+  async (job: Job<VisitorJob>) => {
     const { visitorData } = job.data // asking data from queue.
     await syncVisitorProgress(visitorData)
   },
@@ -62,18 +62,23 @@ visitorWorker.on('error', (err) =>
 const aiDropOffsWorker = new Worker(
   'ai-dropoffs-queue',
   async (job: Job) => {
-    if (job.name === 'daily-ai-dropoffs-producer') {
-      await processAiDropOffsProducer()
-    } else if (job.name === 'daily-ai-dropoffs-consumer') {
+    if (job.name === 'dispatch-daily-dropoff-users') {
+      await enqueueNightlyDropOffJobs()
+    } else if (job.name === 'summarize-user-dropoffs') {
       const { userId } = job.data
       if (userId) {
-        await processAiDropOffsConsumer(userId)
+        await generateAndSaveDropOffInsight(userId)
       }
     }
   },
   {
     connection: redisOptions,
     autorun: false,
+    concurrency: 5,
+    limiter: {
+      max: 20,
+      duration: 60_000,
+    },
   }
 )
 
@@ -92,7 +97,7 @@ aiDropOffsWorker.on('error', (err) =>
   console.error(new Date().toISOString(), 'AI DROPOFFS WORKER ERROR:', err)
 )
 
-/* 3. the entry point. */
+/* 4. Entry point — called immediately because this file runs as a standalone worker process. */
 export function startWorker() {
   formWorker.run().catch((err) => {
     console.error('FORM WORKER: failed to start', err)

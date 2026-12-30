@@ -55,32 +55,93 @@ export async function syncFormToDatabase(formId: string, payload?: formType) {
   }
 }
 
+function parseQuestionNumber(questionKey: string): number | null {
+  const match = /^q(\d+)$/.exec(questionKey)
+  if (!match) return null
+  return Number(match[1])
+}
+
 export async function syncVisitorProgress(data: VisitorProgress | undefined) {
   if (!data) {
     throw new Error('WORKER: missing visitor progress')
   }
+
+  // 1. Prefer the latest progress snapshot stored in Redis over the delayed job payload.
+  let latestProgress = data
+  const cachedVisitorJson = await redisClient.get(
+    `store:visitor:${data.visitorId}`
+  )
+  if (cachedVisitorJson) {
+    try {
+      const parsed = JSON.parse(cachedVisitorJson) as VisitorProgress
+      if (parsed.formId && parsed.visitorId && parsed.lastQuestionVisited) {
+        latestProgress = parsed
+      }
+    } catch {
+      console.warn(
+        `WORKER: malformed visitor cache for ${data.visitorId}; falling back to job payload.`
+      )
+    }
+  }
+
+  // 2. Upsert the visitor row without moving lastVisitedQuestion backwards on out-of-order jobs.
   try {
+    const existingVisitor = await prismaClient.formVisitor.findUnique({
+      where: {
+        formId_visitorId: {
+          formId: latestProgress.formId,
+          visitorId: latestProgress.visitorId,
+        },
+      },
+      select: { lastVisitedQuestion: true },
+    })
+
+    let nextQuestion = latestProgress.lastQuestionVisited
+    if (existingVisitor) {
+      const existingNumber = parseQuestionNumber(
+        existingVisitor.lastVisitedQuestion
+      )
+      const incomingNumber = parseQuestionNumber(
+        latestProgress.lastQuestionVisited
+      )
+      if (
+        existingNumber !== null &&
+        incomingNumber !== null &&
+        incomingNumber < existingNumber
+      ) {
+        nextQuestion = existingVisitor.lastVisitedQuestion
+      }
+    }
+
     await prismaClient.formVisitor.upsert({
       where: {
-        // 'where'=> only take one parameter,so we combine two parameters under one.
         formId_visitorId: {
-          formId: data.formId,
-          visitorId: data.visitorId,
+          formId: latestProgress.formId,
+          visitorId: latestProgress.visitorId,
         },
       },
       update: {
-        userAgent: data.userAgent,
-        lastVisitedQuestion: data.lastQuestionVisited,
+        userAgent: latestProgress.userAgent,
+        lastVisitedQuestion: nextQuestion,
       },
       create: {
-        formId: data.formId,
-        visitorId: data.visitorId,
-        userAgent: data.userAgent,
-        lastVisitedQuestion: data.lastQuestionVisited,
+        formId: latestProgress.formId,
+        visitorId: latestProgress.visitorId,
+        userAgent: latestProgress.userAgent,
+        lastVisitedQuestion: nextQuestion,
       },
     })
   } catch (err) {
     const handled = handleQueryError(err, 'src/lib/redis/redis-worker-utils')
+    if (
+      handled.message === 'Record not found or access denied.' ||
+      (handled.message ?? '').toLowerCase().includes('foreign key')
+    ) {
+      console.warn(
+        `WORKER: Form ${latestProgress.formId} not found while syncing visitor ${latestProgress.visitorId}. Skipping sync.`
+      )
+      return
+    }
     throw new Error(
       handled.message || 'WORKER: failed to sync visitor progress'
     )
