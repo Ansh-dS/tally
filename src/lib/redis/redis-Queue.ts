@@ -6,7 +6,6 @@ import { Queue } from 'bullmq'
 import { redisOptions } from '@redis/redis-connection'
 import { Prisma } from '@prisma/client'
 import { FormHeader } from '@utils/store'
-import type { VisitorProgress } from './visitor'
 
 // BullMQ queues used to decouple fast Redis writes from slower PostgreSQL sync jobs.
 export interface FormJob {
@@ -19,8 +18,7 @@ export interface FormJob {
 }
 
 export interface VisitorJob {
-  jobId: string
-  visitorData?: VisitorProgress
+  visitorId: string
 }
 
 export const formQueue = new Queue<FormJob>('formQueue', {

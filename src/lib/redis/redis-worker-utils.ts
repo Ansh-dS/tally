@@ -55,95 +55,156 @@ export async function syncFormToDatabase(formId: string, payload?: formType) {
   }
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
 function parseQuestionNumber(questionKey: string): number | null {
   const match = /^q(\d+)$/.exec(questionKey)
   if (!match) return null
   return Number(match[1])
 }
 
-export async function syncVisitorProgress(data: VisitorProgress | undefined) {
-  if (!data) {
-    throw new Error('WORKER: missing visitor progress')
-  }
-
-  // 1. Prefer the latest progress snapshot stored in Redis over the delayed job payload.
-  let latestProgress = data
-  const cachedVisitorJson = await redisClient.get(
-    `store:visitor:${data.visitorId}`
-  )
-  if (cachedVisitorJson) {
-    try {
-      const parsed = JSON.parse(cachedVisitorJson) as VisitorProgress
-      if (parsed.formId && parsed.visitorId && parsed.lastQuestionVisited) {
-        latestProgress = parsed
-      }
-    } catch {
-      console.warn(
-        `WORKER: malformed visitor cache for ${data.visitorId}; falling back to job payload.`
-      )
-    }
-  }
-
-  // 2. Upsert the visitor row without moving lastVisitedQuestion backwards on out-of-order jobs.
+function parseCachedVisitorProgress(
+  cachedVisitorJson: string,
+  visitorId: string
+): VisitorProgress | null {
+  let rawParsed: unknown
   try {
-    const existingVisitor = await prismaClient.formVisitor.findUnique({
+    rawParsed = JSON.parse(cachedVisitorJson)
+  } catch (err) {
+    console.warn(
+      `WORKER: malformed visitor cache for ${visitorId}; skipping sync.`,
+      err
+    )
+    return null
+  }
+
+  if (
+    rawParsed === null ||
+    typeof rawParsed !== 'object' ||
+    Array.isArray(rawParsed)
+  ) {
+    console.warn(
+      `WORKER: invalid visitor cache shape for ${visitorId}; skipping sync.`
+    )
+    return null
+  }
+
+  const candidate = rawParsed as Record<string, unknown>
+  if (
+    !isNonEmptyString(candidate.formId) ||
+    !isNonEmptyString(candidate.visitorId) ||
+    !isNonEmptyString(candidate.userAgent) ||
+    !isNonEmptyString(candidate.lastQuestionVisited)
+  ) {
+    console.warn(
+      `WORKER: incomplete visitor cache for ${visitorId}; skipping sync.`
+    )
+    return null
+  }
+
+  return {
+    formId: candidate.formId,
+    visitorId: candidate.visitorId,
+    userAgent: candidate.userAgent,
+    lastQuestionVisited: candidate.lastQuestionVisited,
+  }
+}
+
+function pickFurthestQuestion(
+  existingQuestion: string | undefined,
+  incomingQuestion: string
+): string {
+  if (!existingQuestion) return incomingQuestion
+
+  const existingNumber = parseQuestionNumber(existingQuestion)
+  const incomingNumber = parseQuestionNumber(incomingQuestion)
+  if (
+    existingNumber !== null &&
+    incomingNumber !== null &&
+    incomingNumber < existingNumber
+  ) {
+    return existingQuestion
+  }
+
+  return incomingQuestion
+}
+
+export async function saveVisitorProgressFromRedisToDb(visitorId: string) {
+  // 1. Validate the incoming visitorId from the queue job.
+  if (!isNonEmptyString(visitorId)) {
+    throw new Error('WORKER: missing visitorId')
+  }
+
+  // 2. Read the latest snapshot from Redis; skip cleanly if missing (e.g. already submitted).
+  const cachedVisitorJson = await redisClient.get(`store:visitor:${visitorId}`)
+  if (!cachedVisitorJson) {
+    console.warn(
+      `WORKER: no cached progress found in Redis for visitor ${visitorId}`
+    )
+    return
+  }
+
+  // 3. Parse and validate the cached snapshot before touching the database.
+  const visitorProgressFromRedis = parseCachedVisitorProgress(
+    cachedVisitorJson,
+    visitorId
+  )
+  if (!visitorProgressFromRedis) {
+    return
+  }
+
+  // 4. Upsert the visitor row without moving lastVisitedQuestion backwards on out-of-order jobs.
+  try {
+    const visitorRowFromDb = await prismaClient.formVisitor.findUnique({
       where: {
         formId_visitorId: {
-          formId: latestProgress.formId,
-          visitorId: latestProgress.visitorId,
+          formId: visitorProgressFromRedis.formId,
+          visitorId: visitorProgressFromRedis.visitorId,
         },
       },
       select: { lastVisitedQuestion: true },
     })
 
-    let nextQuestion = latestProgress.lastQuestionVisited
-    if (existingVisitor) {
-      const existingNumber = parseQuestionNumber(
-        existingVisitor.lastVisitedQuestion
-      )
-      const incomingNumber = parseQuestionNumber(
-        latestProgress.lastQuestionVisited
-      )
-      if (
-        existingNumber !== null &&
-        incomingNumber !== null &&
-        incomingNumber < existingNumber
-      ) {
-        nextQuestion = existingVisitor.lastVisitedQuestion
-      }
-    }
+    const furthestQuestionKey = pickFurthestQuestion(
+      visitorRowFromDb?.lastVisitedQuestion,
+      visitorProgressFromRedis.lastQuestionVisited
+    )
 
     await prismaClient.formVisitor.upsert({
       where: {
         formId_visitorId: {
-          formId: latestProgress.formId,
-          visitorId: latestProgress.visitorId,
+          formId: visitorProgressFromRedis.formId,
+          visitorId: visitorProgressFromRedis.visitorId,
         },
       },
       update: {
-        userAgent: latestProgress.userAgent,
-        lastVisitedQuestion: nextQuestion,
+        userAgent: visitorProgressFromRedis.userAgent,
+        lastVisitedQuestion: furthestQuestionKey,
       },
       create: {
-        formId: latestProgress.formId,
-        visitorId: latestProgress.visitorId,
-        userAgent: latestProgress.userAgent,
-        lastVisitedQuestion: nextQuestion,
+        formId: visitorProgressFromRedis.formId,
+        visitorId: visitorProgressFromRedis.visitorId,
+        userAgent: visitorProgressFromRedis.userAgent,
+        lastVisitedQuestion: furthestQuestionKey,
       },
     })
   } catch (err) {
-    const handled = handleQueryError(err, 'src/lib/redis/redis-worker-utils')
-    if (
-      handled.message === 'Record not found or access denied.' ||
-      (handled.message ?? '').toLowerCase().includes('foreign key')
-    ) {
+    // 5. Skip cleanly if the parent form was deleted; rethrow all other database errors.
+    const queryError = handleQueryError(err, 'src/lib/redis/redis-worker-utils')
+    const errorMessage = queryError.message ?? ''
+    const isMissingFormError =
+      errorMessage === 'Record not found or access denied.' ||
+      errorMessage.toLowerCase().includes('foreign key')
+
+    if (isMissingFormError) {
       console.warn(
-        `WORKER: Form ${latestProgress.formId} not found while syncing visitor ${latestProgress.visitorId}. Skipping sync.`
+        `WORKER: Form ${visitorProgressFromRedis.formId} not found while syncing visitor ${visitorProgressFromRedis.visitorId}. Skipping sync.`
       )
       return
     }
-    throw new Error(
-      handled.message || 'WORKER: failed to sync visitor progress'
-    )
+
+    throw new Error(errorMessage || 'WORKER: failed to sync visitor progress')
   }
 }

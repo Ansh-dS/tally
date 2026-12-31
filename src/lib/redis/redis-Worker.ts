@@ -2,7 +2,7 @@
 import { Worker, Job } from 'bullmq'
 import { redisOptions } from '@redis/redis-connection'
 import { FormJob, VisitorJob } from './redis-Queue'
-import { syncFormToDatabase, syncVisitorProgress } from './redis-worker-utils'
+import { syncFormToDatabase, saveVisitorProgressFromRedisToDb } from './redis-worker-utils'
 import {
   enqueueNightlyDropOffJobs,
   generateAndSaveDropOffInsight,
@@ -34,8 +34,8 @@ formWorker.on('error', (err) =>
 const visitorWorker = new Worker<VisitorJob>(
   'visitorQueue',
   async (job: Job<VisitorJob>) => {
-    const { visitorData } = job.data // asking data from queue.
-    await syncVisitorProgress(visitorData)
+    const { visitorId } = job.data
+    await saveVisitorProgressFromRedisToDb(visitorId)
   },
   {
     connection: redisOptions,

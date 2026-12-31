@@ -32,7 +32,7 @@ export function LiveFormBlock({
 }) {
   const { type, label, required, data } = block
 
-  function syncVisitorProgress() {
+  function sendLastVisitedQuestionToRedis() {
     if (!visitorDetails?.visitorId) return
     void cacheVisitorAndEnqueueJob(visitorDetails, `q${questionNumber}`)
   }
@@ -76,7 +76,7 @@ export function LiveFormBlock({
             placeholder={data?.placeholder || 'Your answer'}
             disabled={disabled}
             onBlur={() => {
-              syncVisitorProgress()
+              sendLastVisitedQuestionToRedis()
             }}
           />
         </Box>
@@ -93,7 +93,7 @@ export function LiveFormBlock({
             disabled={disabled}
             {...registerAnswers()}
             onBlur={() => {
-              syncVisitorProgress()
+              sendLastVisitedQuestionToRedis()
             }}
           />
         </Box>
@@ -112,7 +112,7 @@ export function LiveFormBlock({
                 label={opt}
                 disabled={disabled}
                 onBlur={() => {
-                  syncVisitorProgress()
+                  sendLastVisitedQuestionToRedis()
                 }}
               />
             ))}
@@ -133,7 +133,7 @@ export function LiveFormBlock({
                 label={opt}
                 disabled={disabled}
                 onBlur={() => {
-                  syncVisitorProgress()
+                  sendLastVisitedQuestionToRedis()
                 }}
               />
             ))}
@@ -160,7 +160,7 @@ export function LiveFormBlock({
             options={selectOptions}
             disabled={disabled}
             onBlur={() => {
-              syncVisitorProgress()
+              sendLastVisitedQuestionToRedis()
             }}
           />
         </Box>
@@ -181,7 +181,7 @@ export function LiveFormBlock({
               defaultChecked={data?.defaultChecked || false}
               disabled={disabled}
               onBlur={() => {
-                syncVisitorProgress()
+                sendLastVisitedQuestionToRedis()
               }}
             />
           </Stack>

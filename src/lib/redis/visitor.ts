@@ -21,11 +21,16 @@ export interface VisitorProgress {
 const QUEUE_DELAY_MS = 2000
 const VISITOR_TTL_SECONDS = 86400
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
 export async function createVisitor(formId: string): Promise<VisitorProgress> {
+  // fetching old visitorId 
   const visitorDetails = await getVisitor()
 
-  // Generate a new visitor token cookie if this browser does not have one yet.
-  if (visitorDetails === null) {
+  // Mint a new visitor token cookie if none exists or if the cookie belongs to a different form.
+  if (visitorDetails === null || visitorDetails.formId !== formId) {
     const requestHeaders = await headers()
     const userAgent = requestHeaders.get('user-agent') || 'Unknown Browser'
 
@@ -47,6 +52,19 @@ export async function cacheVisitorAndEnqueueJob(
   details: VisitorTokenInput,
   lastQuestionVisited: string
 ): Promise<{ status: 'success' | 'error'; message: string }> {
+  // 1. Validate inputs here as well so direct Server Action calls cannot bypass route checks.
+  if (
+    !isNonEmptyString(details?.visitorId) ||
+    !isNonEmptyString(details?.userAgent) ||
+    !isNonEmptyString(details?.formId) ||
+    !isNonEmptyString(lastQuestionVisited)
+  ) {
+    return {
+      status: 'error',
+      message: 'Invalid visitor payload.',
+    }
+  }
+
   const visitorProgress: VisitorProgress = {
     ...details,
     lastQuestionVisited,
@@ -54,7 +72,7 @@ export async function cacheVisitorAndEnqueueJob(
 
   const stringifiedData = JSON.stringify(visitorProgress)
   try {
-    // 1. Save the latest progress snapshot in Redis so the worker reads fresh state.
+    // 2. Save the latest progress snapshot in Redis so the worker reads fresh state.
     const redisResponse = await redisClient.set(
       `store:visitor:${visitorProgress.visitorId}`,
       stringifiedData,
@@ -69,12 +87,11 @@ export async function cacheVisitorAndEnqueueJob(
       }
     }
 
-    // 2. Enqueue a delayed job keyed by visitorId so rapid updates coalesce into one DB write.
+    // 3. Enqueue a delayed job keyed by visitorId so rapid updates coalesce into one DB write.
     await visitorQueue.add(
       'sync-visitor-details',
       {
-        jobId: visitorProgress.visitorId,
-        visitorData: visitorProgress,
+        visitorId: visitorProgress.visitorId,
       },
       {
         jobId: visitorProgress.visitorId,
