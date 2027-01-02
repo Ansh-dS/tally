@@ -19,63 +19,96 @@ export interface VisitorProgress {
 }
 
 const QUEUE_DELAY_MS = 2000
+const VISITOR_TTL_SECONDS = 86400
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
 
 export async function createVisitor(formId: string): Promise<VisitorProgress> {
+  // fetching old visitorId 
   const visitorDetails = await getVisitor()
 
-  //if don't have visitor cookie.
-  if (visitorDetails === null) {
-    const header = await headers()
-    const userAgent = header.get('user-agent') || 'Unknown Browser'
+  // Mint a new visitor token cookie if none exists or if the cookie belongs to a different form.
+  if (visitorDetails === null || visitorDetails.formId !== formId) {
+    const requestHeaders = await headers()
+    const userAgent = requestHeaders.get('user-agent') || 'Unknown Browser'
 
-    // generate cookie
-    const newId = generateVisitorToken(userAgent, formId)
-    await generateVisitorCookie(newId)
+    const visitorToken = generateVisitorToken(userAgent, formId)
+    await generateVisitorCookie(visitorToken)
     return {
-      userAgent: userAgent,
-      visitorId: newId,
-      formId: formId,
+      userAgent,
+      visitorId: visitorToken,
+      formId,
       lastQuestionVisited: 'q1',
     }
   }
 
-  // if close the tab, you loose the data.
   return { ...visitorDetails, lastQuestionVisited: 'q1' }
 }
 
-//storing data in redis and creating new job in queue.
+// Store latest visitor progress in Redis and enqueue a deduplicated sync job.
 export async function cacheVisitorAndEnqueueJob(
   details: VisitorTokenInput,
   lastQuestionVisited: string
-) {
-  const data: VisitorProgress = {
-    ...details,
-    lastQuestionVisited: lastQuestionVisited,
+): Promise<{ status: 'success' | 'error'; message: string }> {
+  // 1. Validate inputs here as well so direct Server Action calls cannot bypass route checks.
+  if (
+    !isNonEmptyString(details?.visitorId) ||
+    !isNonEmptyString(details?.userAgent) ||
+    !isNonEmptyString(details?.formId) ||
+    !isNonEmptyString(lastQuestionVisited)
+  ) {
+    return {
+      status: 'error',
+      message: 'Invalid visitor payload.',
+    }
   }
 
-  const stringifiedData = JSON.stringify(data)
+  const visitorProgress: VisitorProgress = {
+    ...details,
+    lastQuestionVisited,
+  }
+
+  const stringifiedData = JSON.stringify(visitorProgress)
   try {
+    // 2. Save the latest progress snapshot in Redis so the worker reads fresh state.
     const redisResponse = await redisClient.set(
-      `store:visitor:${data.visitorId}`,
+      `store:visitor:${visitorProgress.visitorId}`,
       stringifiedData,
       'EX',
-      86400
+      VISITOR_TTL_SECONDS
     )
 
-    if (redisResponse === 'OK') {
-      // Add job to queue.
-      await visitorQueue.add(
-        'sync-visitor-details',
-        {
-          jobId: data.visitorId,
-          visitorData: data,
-        },
-        { removeOnComplete: true, delay: QUEUE_DELAY_MS }
-      )
+    if (redisResponse !== 'OK') {
+      return {
+        status: 'error',
+        message: 'Failed to cache visitor progress in Redis.',
+      }
     }
+
+    // 3. Enqueue a delayed job keyed by visitorId so rapid updates coalesce into one DB write.
+    await visitorQueue.add(
+      'sync-visitor-details',
+      {
+        visitorId: visitorProgress.visitorId,
+      },
+      {
+        jobId: visitorProgress.visitorId,
+        removeOnComplete: true,
+        delay: QUEUE_DELAY_MS,
+      }
+    )
+
+    return { status: 'success', message: '' }
   } catch (err) {
     console.error("Can't store visitorDetails in redis ", err)
+    return {
+      status: 'error',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Failed to store visitor progress in Redis.',
+    }
   }
 }
-
-//making server call.

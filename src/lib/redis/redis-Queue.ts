@@ -6,16 +6,9 @@ import { Queue } from 'bullmq'
 import { redisOptions } from '@redis/redis-connection'
 import { Prisma } from '@prisma/client'
 import { FormHeader } from '@utils/store'
-import type { VisitorProgress } from './visitor'
 
-/*
-you are saying: 
-  1. we should do too much calls to the redis:
-    i. so saving data to the queue is the best option.
-  2. queue have the snapshot of multiple changes along with time where-as:
-      redis store the lastst changes and remove overwrites the old changes. 
-*/
-export interface formJob {
+// BullMQ queues used to decouple fast Redis writes from slower PostgreSQL sync jobs.
+export interface FormJob {
   jobId: string
   userId: string
   formData?: {
@@ -24,18 +17,16 @@ export interface formJob {
   }
 }
 
-export interface visitorJob {
-  jobId: string
-  visitorData?: VisitorProgress
+export interface VisitorJob {
+  visitorId: string
 }
 
-// we need credentials here so our queue can able to connect to redis.
-export const formQueue = new Queue<formJob>('formQueue', {
+export const formQueue = new Queue<FormJob>('formQueue', {
   connection: redisOptions,
   defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
 })
 
-export const visitorQueue = new Queue<visitorJob>('visitorQueue', {
+export const visitorQueue = new Queue<VisitorJob>('visitorQueue', {
   connection: redisOptions,
   defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
 })
@@ -49,11 +40,11 @@ export const aiDropOffsQueue = new Queue<AiDropOffJob>('ai-dropoffs-queue', {
   defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
 })
 
-// Register the repeatable cron job for the producer
+// Register the repeatable cron job for nightly drop-off dispatch
 // sec, miniute, hour, everyday, month, hour=> {a, b, c, d, e, f}
 /*
 aiDropOffsQueue.add(
-  'daily-ai-dropoffs-producer',
+  'dispatch-daily-dropoff-users',
   {},
   {
     repeat: { pattern: '0 0 0 * * *' },

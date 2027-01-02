@@ -20,7 +20,7 @@ import { useRouter } from 'next/navigation'
 import { createVisitor } from '@/lib/redis/visitor'
 import { type VisitorProgress } from '@/lib/redis/visitor'
 
-type PreviewFormData = {
+export type PreviewFormData = {
   blocks: FormBlock[]
   header: FormHeader
 }
@@ -56,21 +56,23 @@ export function ResponsePage({
   const header = formData?.header ?? { title: '', description: '' }
 
   // --- PAGINATION CONFIGURATION ---
-  const Y_SUBPARTS = 2 // How many blocks to show per page
+  const BLOCKS_PER_PAGE = 2 // How many blocks to show per page
 
   // 1. Determine if we should paginate (when blocks exceed a single page)
-  const isPaginated = blocks.length > Y_SUBPARTS
+  const isPaginated = blocks.length > BLOCKS_PER_PAGE
 
   // 2. Calculate Total Pages
-  const totalPages = isPaginated ? Math.ceil(blocks.length / Y_SUBPARTS) : 1
+  const totalPages = isPaginated
+    ? Math.ceil(blocks.length / BLOCKS_PER_PAGE)
+    : 1
 
   // 3. Get ONLY the blocks for the current page
   const currentBlocks = useMemo(() => {
     if (!isPaginated) return blocks
 
-    const startIndex = currentPage * Y_SUBPARTS
-    return blocks.slice(startIndex, startIndex + Y_SUBPARTS)
-  }, [blocks, currentPage, isPaginated, Y_SUBPARTS])
+    const startIndex = currentPage * BLOCKS_PER_PAGE
+    return blocks.slice(startIndex, startIndex + BLOCKS_PER_PAGE)
+  }, [blocks, currentPage, isPaginated, BLOCKS_PER_PAGE])
 
   // --- HANDLERS ---
   const handleNext = (e: React.MouseEvent) => {
@@ -89,24 +91,25 @@ export function ResponsePage({
     let cancelled = false
     const timeoutId = window.setTimeout(() => {
       void (async () => {
-        const progress = await createVisitor(formId)
-        /* 'cancelled'=> when we remove tab or click back, we unmount this page components, 
-              hence, cancled gets ture and no fetch req(tor redis) created.*/
-        if (cancelled) return
-        setVisitorProgress(progress)
+        try {
+          const progress = await createVisitor(formId)
+          if (cancelled) return
+          setVisitorProgress(progress)
 
-        // requesting server.
-        const fetchRes = await fetch(`/api/forms/${formId}/visitor`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(progress),
-        })
+          const visitorSyncResponse = await fetch(
+            `/api/forms/${formId}/visitor`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(progress),
+            }
+          )
 
-        // handling result of fetch request
-        if (!fetchRes.ok) {
-          console.warn("Can't save visitor data in redis.")
-        } else {
-          console.log('Successfully save the visitor data in Redis')
+          if (!visitorSyncResponse.ok) {
+            console.warn("Can't save visitor data in redis.")
+          }
+        } catch (err) {
+          console.error('Failed to initialize visitor progress:', err)
         }
       })()
     }, 2000)
@@ -117,7 +120,8 @@ export function ResponsePage({
     }
   }, [formId, pageName])
 
-  const onSubmit = async (data: ResponseRow) => {
+  const onSubmit = async (answers: ResponseRow) => {
+    // 1. Handle real form submissions and verify visitor tracking is ready.
     if (pageName === 'submitPage') {
       if (!visitorProgress?.visitorId) {
         showToast({
@@ -129,23 +133,35 @@ export function ResponsePage({
         return
       }
 
-      // send data to database.
-      const isSubmitted = await submitUserResponse({
-        answers: data,
+      // 2. Save the response to the database and check the returned status explicitly.
+      const submitResult = await submitUserResponse({
+        answers,
         formId: formId ?? '',
         visitorId: visitorProgress.visitorId,
       })
 
-      if (isSubmitted) {
+      if (submitResult?.status === 'success') {
         showToast({
-          title: 'Form Submited',
+          title: 'Form Submitted',
           intent: 'success',
           variant: 'glass',
           hideIcon: true,
         })
         router.replace(`/f/${formId}/success`)
+      } else {
+        showToast({
+          title:
+            submitResult?.message ||
+            'Could not submit the form. Please try again.',
+          intent: 'error',
+          variant: 'glass',
+          hideIcon: true,
+        })
       }
+      return
     }
+
+    // 3. Simulate submission without saving when in editor preview mode.
     if (pageName === 'previewPage') {
       showToast({
         title: '✨ Preview mode: Submission simulated.',
@@ -191,18 +207,23 @@ export function ResponsePage({
         {/* Breadcrumbs (Only if paginated) */}
         {isPaginated && (
           <Breadcrumb variant="solid" size="sm">
-            {Array.from({ length: totalPages }).map((_, idx) => (
-              <Box key={idx} className="inline-flex items-center border-0">
+            {Array.from({ length: totalPages }).map((_, pageIndex) => (
+              <Box
+                key={pageIndex}
+                className="inline-flex items-center border-0"
+              >
                 <BreadcrumbItem>
                   <BreadcrumbLink
-                    isCurrentPage={idx === currentPage}
-                    onClick={() => setCurrentPage(idx)}
-                    className={idx !== currentPage ? 'cursor-pointer' : ''}
+                    isCurrentPage={pageIndex === currentPage}
+                    onClick={() => setCurrentPage(pageIndex)}
+                    className={
+                      pageIndex !== currentPage ? 'cursor-pointer' : ''
+                    }
                   >
-                    Page {idx + 1}
+                    Page {pageIndex + 1}
                   </BreadcrumbLink>
                 </BreadcrumbItem>
-                {idx < totalPages - 1 && <BreadcrumbSeparator />}
+                {pageIndex < totalPages - 1 && <BreadcrumbSeparator />}
               </Box>
             ))}
           </Breadcrumb>
@@ -240,11 +261,11 @@ export function ResponsePage({
               {blocks.length !== 0 &&
                 currentBlocks.map((block, index) => (
                   <Box className=" bg-transparent border-0" key={block.id}>
-                    {/* Passing block id for 'redistor' parameter . Each question marked with q1, q2, q3 ....*/}
+                    {/* Passing block index for 'register' parameter. Each question marked with q1, q2, q3 ... */}
                     <LiveFormBlock
                       block={block}
                       disabled={isDisabled}
-                      questionNumber={index + currentPage * Y_SUBPARTS + 1}
+                      questionNumber={index + currentPage * BLOCKS_PER_PAGE + 1}
                       register={register}
                       visitorDetails={
                         visitorProgress
@@ -263,7 +284,7 @@ export function ResponsePage({
         </Stack>
       </Box>
 
-      {/* 🚀 THE REFINED NAVIGATION FOOTER (Floating Control Bar) */}
+      {/* THE REFINED NAVIGATION FOOTER (Floating Control Bar) */}
       {/* FIX 2: 
           - Matched max-w-170 to align perfectly with the card above.
           - Added bg-surface-base/80 and backdrop-blur-md for a premium glass effect.
@@ -282,7 +303,7 @@ export function ResponsePage({
             size="md"
             type="button"
             disabled={prevDisabled}
-            className={prevDisabled ? 'hover:bg-trasnparent' : ''}
+            className={prevDisabled ? 'hover:bg-transparent' : ''}
             onClick={handlePrev}
           >
             Previous

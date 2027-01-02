@@ -42,55 +42,62 @@ export async function submitUserResponse({
     userAgent
     formId
     */
-  // header in the user request have ipAdress and userAgent.
-  const header = await headers()
-
-  const userAgent = header.get('user-agent') || 'Unknown Browser'
-  const forwardedFor = header.get('x-forwarded-for')
+  // 1. Read browser metadata and cookies from the incoming request.
+  const requestHeaders = await headers()
+  const userAgent = requestHeaders.get('user-agent') || 'Unknown Browser'
+  const forwardedFor = requestHeaders.get('x-forwarded-for')
   const cookieStore = await cookies()
   const ipAddress = forwardedFor
     ? forwardedFor.split(',')[0].trim()
-    : header.get('x-real-ip') || '127.0.0.1'
+    : requestHeaders.get('x-real-ip') || '127.0.0.1'
 
   try {
-    const responseRes = await prismaClient.response.create({
+    // 2. Save the submitted response in PostgreSQL.
+    const createdResponse = await prismaClient.response.create({
       data: {
         data: answers,
-        formId: formId,
-        ipAddress: ipAddress,
-        userAgent: userAgent,
+        formId,
+        ipAddress,
+        userAgent,
       },
     })
 
-    // Current visitor has submitted the form, so ensure the visitor row is marked submitted.
-    const visitorRes = await prismaClient.formVisitor.update({
+    // 3. Upsert the visitor row as submitted in case the delayed sync worker has not created it yet.
+    const updatedVisitor = await prismaClient.formVisitor.upsert({
       where: {
         formId_visitorId: {
           formId,
           visitorId,
         },
       },
-      data: {
+      update: {
+        hasSubmitted: true,
+      },
+      create: {
+        formId,
+        visitorId,
+        userAgent,
         hasSubmitted: true,
       },
     })
 
-    if (responseRes && visitorRes) {
-      /* remove redisData and visitor cookie.
-          redisdata=> as form submitted so can't add data
-          cookie=> so user can able to give another response.
-          by using del and maxAge to  0 we can delete both
-      */
-
+    // 4. Clear the Redis cache and visitor cookie so the user can submit another response later.
+    if (createdResponse && updatedVisitor) {
       await redisClient.del(`store:visitor:${visitorId}`)
       cookieStore.delete('visitor')
 
       return { status: 'success', message: 'form submit Successfully' }
     }
+
+    return { status: 'error', message: 'Failed to submit form response.' }
   } catch (err) {
-    handleQueryError(
+    const queryError = handleQueryError(
       err,
       'app/(public)/f/[formId]?whatHappen=Cant store user response.'
     )
+    return {
+      status: 'error',
+      message: queryError.message || 'Failed to submit form response.',
+    }
   }
 }

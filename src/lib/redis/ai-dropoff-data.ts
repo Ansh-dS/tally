@@ -24,48 +24,81 @@ export interface WorkspaceStats {
 //  formID => { formTitle=> {questionKey=> actualQestion}}
 type FormMetaMap = Map<string, { title: string; labelMap: Map<string, string> }>
 
-async function fetchUserFormsMetadata(
-  userId: string
+function buildQuestionLabelMap(
+  formId: string,
+  rawBlocks: unknown
+): Map<string, string> {
+  // 1. Parse raw blocks JSON into an array (it may already be parsed by Prisma).
+  let parsedBlocks: unknown[] = []
+
+  if (Array.isArray(rawBlocks)) {
+    parsedBlocks = rawBlocks
+  } else if (typeof rawBlocks === 'string') {
+    try {
+      const decoded = JSON.parse(rawBlocks)
+      if (Array.isArray(decoded)) {
+        parsedBlocks = decoded
+      }
+    } catch (err) {
+      console.error(`Failed to parse blocks JSON for form '${formId}':`, err)
+    }
+  }
+
+  // 2. Map positional keys (q1, q2, ...) to each block's question label.
+  const labelMap = new Map<string, string>()
+
+  for (let index = 0; index < parsedBlocks.length; index++) {
+    const block = parsedBlocks[index]
+    if (
+      block !== null &&
+      typeof block === 'object' &&
+      typeof (block as Record<string, unknown>).label === 'string'
+    ) {
+      const label = (block as Record<string, unknown>).label as string
+      if (label.length > 0) {
+        labelMap.set(`q${index + 1}`, label)
+      }
+    }
+  }
+
+  return labelMap
+}
+
+async function buildDropOffFormMetadataMapForUser(
+  userId: string,
+  oneDayAgo: Date
 ): Promise<{ allowedForms: string[]; formsDetail: FormMetaMap }> {
+  // 1. Fetch only forms owned by this user that had unsubmitted visitors in the last 24 hours.
   const userForms = await prismaClient.form.findMany({
-    where: { userId },
+    where: {
+      userId,
+      formVisitors: {
+        some: {
+          hasSubmitted: false,
+          createdAt: { gte: oneDayAgo },
+        },
+      },
+    },
     select: { id: true, title: true, blocks: true },
   })
 
+  // 2. Build the allowed form ID list and question-label lookup map for each form.
   const formsDetail: FormMetaMap = new Map()
   const allowedForms: string[] = []
 
-  userForms.forEach((form) => {
+  for (const form of userForms) {
     allowedForms.push(form.id)
-
-    const labelMap = new Map<string, string>()
-    let questions: Array<{ id: string; label: string }> = []
-    if (Array.isArray(form.blocks)) {
-      questions = form.blocks as Array<{ id: string; label: string }>
-    } else if (typeof form.blocks === 'string') {
-      try {
-        const parsed = JSON.parse(form.blocks)
-        if (Array.isArray(parsed)) questions = parsed
-      } catch (e) {
-        // ignore parse error
-      }
-    }
-
-    questions.forEach((block) => {
-      if (block.id && block.label) {
-        labelMap.set(block.id, block.label)
-      }
-    })
-
+    const labelMap = buildQuestionLabelMap(form.id, form.blocks)
     formsDetail.set(form.id, { title: form.title, labelMap })
-  })
+  }
 
   return { allowedForms, formsDetail }
 }
 
-async function eachQuestionDropOff(allowedFormIds: string[]) {
-  const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-
+async function countUnsubmittedVisitorsByQuestion(
+  allowedFormIds: string[],
+  oneDayAgo: Date
+) {
   return prismaClient.formVisitor.groupBy({
     by: ['formId', 'lastVisitedQuestion'],
     where: {
@@ -77,58 +110,89 @@ async function eachQuestionDropOff(allowedFormIds: string[]) {
   })
 }
 
-export async function getWorkspaceDropOffDataForAI(
+type GroupedDropOffRow = Awaited<
+  ReturnType<typeof countUnsubmittedVisitorsByQuestion>
+>[number]
+
+function buildSortedFormBreakdown(
+  rawGroupedDropOffs: GroupedDropOffRow[],
+  formsDetail: FormMetaMap
+): { totalWorkspaceDropOffs: number; formsBreakdown: FormStat[] } {
+  // 1. Group drop-off counts under each form with human-readable question labels.
+  const questionStatsByFormId: Record<string, QuestionStat[]> = {}
+  let totalWorkspaceDropOffs = 0
+
+  for (const dropOffGroup of rawGroupedDropOffs) {
+    const count = dropOffGroup._count?._all ?? 0
+    totalWorkspaceDropOffs += count
+
+    const formDetail = formsDetail.get(dropOffGroup.formId)
+    const questionLabel =
+      formDetail?.labelMap.get(dropOffGroup.lastVisitedQuestion) ||
+      `Field Code: ${dropOffGroup.lastVisitedQuestion}`
+
+    if (!questionStatsByFormId[dropOffGroup.formId]) {
+      questionStatsByFormId[dropOffGroup.formId] = []
+    }
+
+    questionStatsByFormId[dropOffGroup.formId].push({
+      questionKey: dropOffGroup.lastVisitedQuestion,
+      questionLabel,
+      droppedCount: count,
+    })
+  }
+
+  // 2. Build the sorted breakdown, excluding forms that had zero drop-offs today.
+  const formsBreakdown: FormStat[] = []
+
+  formsDetail.forEach((formMeta, formId) => {
+    const questionsDetail = questionStatsByFormId[formId] || []
+    let totalFormDropOffs = 0
+    for (const questionStat of questionsDetail) {
+      totalFormDropOffs += questionStat.droppedCount
+    }
+
+    if (totalFormDropOffs === 0) return
+
+    questionsDetail.sort((a, b) => b.droppedCount - a.droppedCount)
+
+    formsBreakdown.push({
+      formId,
+      formTitle: formMeta.title,
+      totalFormDropOffs,
+      questionsDetail,
+    })
+  })
+
+  formsBreakdown.sort((a, b) => b.totalFormDropOffs - a.totalFormDropOffs)
+
+  return { totalWorkspaceDropOffs, formsBreakdown }
+}
+
+export async function getUserDropOffCountsLast24h(
   userId: string
 ): Promise<WorkspaceStats> {
   try {
-    const { allowedForms, formsDetail } = await fetchUserFormsMetadata(userId)
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
+
+    // 1. Load only the user's forms that had unsubmitted visitors in the last 24 hours.
+    const { allowedForms, formsDetail } =
+      await buildDropOffFormMetadataMapForUser(userId, oneDayAgo)
     if (allowedForms.length === 0) {
-      return { status: 'failed', userId, totalWorkspaceDropOffs: 0, forms: [] }
+      return { status: 'success', userId, totalWorkspaceDropOffs: 0, forms: [] }
     }
 
-    const rawGroupedDropOffs = await eachQuestionDropOff(allowedForms)
+    // 2. Count unsubmitted visitor drop-offs from the last 24 hours grouped by form and question.
+    const rawGroupedDropOffs = await countUnsubmittedVisitorsByQuestion(
+      allowedForms,
+      oneDayAgo
+    )
 
-    const formDataTracker: Record<string, QuestionStat[]> = {}
-    let totalWorkspaceDropOffs = 0
-
-    rawGroupedDropOffs.forEach((item) => {
-      const count = item._count?._all ?? 0
-      totalWorkspaceDropOffs += count
-
-      const formDetail = formsDetail.get(item.formId)
-      const question =
-        formDetail?.labelMap.get(item.lastVisitedQuestion) ||
-        `Field Code: ${item.lastVisitedQuestion}`
-
-      if (!formDataTracker[item.formId]) {
-        formDataTracker[item.formId] = []
-      }
-
-      formDataTracker[item.formId].push({
-        questionKey: item.lastVisitedQuestion,
-        questionLabel: question,
-        droppedCount: count,
-      })
-    })
-
-    const formsBreakdown: FormStat[] = []
-
-    formsDetail.forEach((restDetails, formId) => {
-      const questionsDetail = formDataTracker[formId] || []
-      questionsDetail.sort((a, b) => b.droppedCount - a.droppedCount)
-
-      formsBreakdown.push({
-        formId,
-        formTitle: restDetails.title,
-        totalFormDropOffs: questionsDetail.reduce(
-          (sum, question) => sum + question.droppedCount,
-          0
-        ),
-        questionsDetail,
-      })
-    })
-
-    formsBreakdown.sort((a, b) => b.totalFormDropOffs - a.totalFormDropOffs)
+    // 3. Shape and sort the final per-form breakdown.
+    const { totalWorkspaceDropOffs, formsBreakdown } = buildSortedFormBreakdown(
+      rawGroupedDropOffs,
+      formsDetail
+    )
 
     return {
       status: 'success',
@@ -137,8 +201,12 @@ export async function getWorkspaceDropOffDataForAI(
       forms: formsBreakdown,
     }
   } catch (err) {
-    const rich = handleQueryError(err, '/')
-    console.error('getWorkspaceDropOffDataForAI error', { ...rich, userId })
+    // 4. Log structured database errors and return an error summary payload.
+    const queryError = handleQueryError(err, 'src/lib/redis/ai-dropoff-data')
+    console.error('getUserDropOffCountsLast24h error', {
+      ...queryError,
+      userId,
+    })
 
     return { status: 'error', userId, totalWorkspaceDropOffs: 0, forms: [] }
   }

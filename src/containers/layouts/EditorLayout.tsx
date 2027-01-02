@@ -18,8 +18,13 @@ import { useRouter } from 'next/navigation'
 import { CheckCircle2, LogOut } from 'lucide-react'
 import { useStore } from '@utils/store'
 import { logout } from '../../action/dashboard'
-import { handlePreview } from '@/containers/feedback/previewPage'
-import { useCallback, useState, useEffect } from 'react'
+import {
+  handlePreview,
+  getPreviewChannelName,
+  PREVIEW_EVENTS,
+} from '@/containers/feedback/PreviewPage'
+import { type PreviewFormData } from '@/containers/feedback/ResponsePage'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import { publishForm } from '@actions/form'
 import { useToast } from '@/components/ui/ToastProvider/ToastProvider'
 import type { EditorForm } from '@/lib/utils/data-fetchers'
@@ -82,25 +87,50 @@ export default function EditorLayout({
   const title = useStore((state) => state.header.title ?? '')
   const description = useStore((state) => state.header.description ?? '')
 
+  const previewChannelRef = useRef<BroadcastChannel | null>(null)
+  const latestFormDataRef = useRef<PreviewFormData>({
+    header: { title, description },
+    blocks,
+  })
+
+  //  BroadcastChannel creates "channel" + "object to connect with it". 
+  //  if channel already exist we don't create the same channel. 
   useEffect(() => {
-    const channel = new BroadcastChannel('tally-form-data')
+    const channel = new BroadcastChannel(getPreviewChannelName(formId))
+    previewChannelRef.current = channel
 
-    const broadcastForm = () => {
-      channel.postMessage({
-        id: 'State_Updated',
-        formData: { header: { title, description }, blocks },
-      })
-    }
-
-    channel.onmessage = (e) => {
-      if (e.data?.id === 'REQUEST_INITIAL_STATE') {
-        broadcastForm()
+    // onmessage: is a listener. 
+    channel.onmessage = (event) => {
+      if (event.data?.id === PREVIEW_EVENTS.REQUEST_INITIAL_STATE) {
+        channel.postMessage({
+          id: PREVIEW_EVENTS.STATE_UPDATED,
+          formData: latestFormDataRef.current,
+        })
       }
     }
 
-    broadcastForm()
+    channel.postMessage({
+      id: PREVIEW_EVENTS.STATE_UPDATED,
+      formData: latestFormDataRef.current,
+    })
 
-    return () => channel.close()
+    return () => {
+      channel.close()
+      previewChannelRef.current = null
+    }
+  }, [formId])
+
+  // Update the form data, then broadcast it to connected/subscribed channels. 
+  useEffect(() => {
+    const nextFormData: PreviewFormData = {
+      header: { title, description },
+      blocks,
+    }
+    latestFormDataRef.current = nextFormData
+    previewChannelRef.current?.postMessage({
+      id: PREVIEW_EVENTS.STATE_UPDATED,
+      formData: nextFormData,
+    })
   }, [blocks, title, description])
 
   const publishHandler = useCallback(async () => {

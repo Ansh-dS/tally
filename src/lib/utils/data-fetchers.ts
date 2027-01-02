@@ -305,14 +305,50 @@ export async function getDropOffAlerts(
       }
     }
 
-    //2.Extract the global metrics wrapper containing both raw stats and AI insights
-    const aiInsight = latestInsight.aiInsight
+    // 2. Validate that the stored JSON matches DashboardDropoffInsight before returning it.
+    const rawInsight = latestInsight.aiInsight
+    let validatedInsight: DashboardDropoffInsight | null = null
+
+    if (
+      rawInsight !== null &&
+      typeof rawInsight === 'object' &&
+      !Array.isArray(rawInsight)
+    ) {
+      const record = rawInsight as Record<string, unknown>
+      const validSeverity =
+        record.severityLevel === 'Low' ||
+        record.severityLevel === 'Medium' ||
+        record.severityLevel === 'High' ||
+        record.severityLevel === 'Critical'
+      const validFrictionPoints =
+        Array.isArray(record.suspectedFrictionPoints) &&
+        record.suspectedFrictionPoints.every((item) => typeof item === 'string')
+      const validRecommendations =
+        Array.isArray(record.actionableRecommendations) &&
+        record.actionableRecommendations.every(
+          (item) => typeof item === 'string'
+        )
+
+      if (
+        validSeverity &&
+        typeof record.executiveSummary === 'string' &&
+        validFrictionPoints &&
+        validRecommendations
+      ) {
+        validatedInsight = {
+          severityLevel:
+            record.severityLevel as DashboardDropoffInsight['severityLevel'],
+          executiveSummary: record.executiveSummary,
+          suspectedFrictionPoints: record.suspectedFrictionPoints as string[],
+          actionableRecommendations:
+            record.actionableRecommendations as string[],
+        }
+      }
+    }
 
     return {
       status: 'success',
-      data: aiInsight
-        ? (aiInsight as unknown as DashboardDropoffInsight)
-        : null,
+      data: validatedInsight,
       message: '',
     }
   } catch (error) {
