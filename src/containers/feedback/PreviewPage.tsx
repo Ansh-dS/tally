@@ -51,6 +51,7 @@ function readPreviewCache(formId: string): PreviewFormData | null {
 
 // Saves the latest form data into the browser session storage
 function writePreviewCache(formId: string, data: PreviewFormData) {
+  // sessionStorage and can only store stringify data. 
   try {
     window.sessionStorage.setItem(
       getPreviewCacheKey(formId),
@@ -79,7 +80,7 @@ export default function PreviewPage() {
     // 2. Open a BroadcastChannel scoped to this form so multiple open tabs do not collide.
     const channel = new BroadcastChannel(getPreviewChannelName(formId))
 
-    const handleMessage = (event: MessageEvent) => {
+    const handleStateUpdate = (event: MessageEvent) => {
       if (event.data?.id !== PREVIEW_EVENTS.STATE_UPDATED) return
       if (!event.data?.formData) return
 
@@ -98,12 +99,12 @@ export default function PreviewPage() {
     }
 
     // 3. Attach the listener before requesting initial state so a fast reply is never missed.
-    channel.addEventListener('message', handleMessage)
+    channel.addEventListener('message', handleStateUpdate)
     channel.postMessage({ id: PREVIEW_EVENTS.REQUEST_INITIAL_STATE })
 
     // 4. Clean up the listener and channel when the preview tab closes or formId changes.
     return () => {
-      channel.removeEventListener('message', handleMessage)
+      channel.removeEventListener('message', handleStateUpdate)
       channel.close()
     }
   }, [formId])

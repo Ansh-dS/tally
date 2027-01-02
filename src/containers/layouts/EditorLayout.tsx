@@ -93,11 +93,13 @@ export default function EditorLayout({
     blocks,
   })
 
-  // Open one BroadcastChannel per formId so typing does not recreate the channel.
+  //  BroadcastChannel creates "channel" + "object to connect with it". 
+  //  if channel already exist we don't create the same channel. 
   useEffect(() => {
     const channel = new BroadcastChannel(getPreviewChannelName(formId))
     previewChannelRef.current = channel
 
+    // onmessage: is a listener. 
     channel.onmessage = (event) => {
       if (event.data?.id === PREVIEW_EVENTS.REQUEST_INITIAL_STATE) {
         channel.postMessage({
@@ -118,7 +120,7 @@ export default function EditorLayout({
     }
   }, [formId])
 
-  // Broadcast updated form data over the existing channel whenever blocks or header change.
+  // Update the form data, then broadcast it to connected/subscribed channels. 
   useEffect(() => {
     const nextFormData: PreviewFormData = {
       header: { title, description },
